@@ -1,0 +1,9 @@
+# PostgreSQL Database Configuration
+# Copy this file to config/db.properties and set your PostgreSQL credentials,
+# or configure directly inside the app via "PostgreSQL Settings".
+db.host=localhost
+db.port=5432
+db.name=clinic_db
+db.user=postgres
+db.password=
+

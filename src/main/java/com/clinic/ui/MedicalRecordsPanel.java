@@ -1,0 +1,354 @@
+package com.clinic.ui;
+
+import com.clinic.factory.MedicalRecordFactory;
+import com.clinic.factory.MedicalRecordRequest;
+import com.clinic.model.Doctor;
+import com.clinic.model.MedicalRecord;
+import com.clinic.model.MedicalRecordType;
+import com.clinic.model.Patient;
+import com.clinic.persistence.ClinicRepository;
+import com.clinic.singleton.PatientDatabaseManager;
+
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JDialog;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JTable;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
+import javax.swing.border.EmptyBorder;
+import javax.swing.table.DefaultTableModel;
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.Frame;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+/**
+ * Medical records panel powered by {@link MedicalRecordFactory} for creating and viewing
+ * Patient History, Prescription, and Lab Result records.
+ */
+public class MedicalRecordsPanel extends JPanel {
+
+    private final ClinicAppController controller;
+    private final JComboBox<Object> patientFilterBox = new JComboBox<>();
+    private final JComboBox<Object> typeFilterBox = new JComboBox<>();
+
+    private final DefaultTableModel tableModel = UiComponents.readOnlyTableModel(
+            "ID", "Date", "Type", "Patient", "Title", "Highlight"
+    );
+    private final JTable table = UiComponents.createStyledTable(tableModel);
+    private final JTextArea detailArea = new JTextArea();
+    private List<MedicalRecord> displayedRecords = new ArrayList<>();
+    private boolean refreshing = false;
+
+    public MedicalRecordsPanel(ClinicAppController controller) {
+        this.controller = controller;
+        setLayout(new BorderLayout(12, 12));
+        setBorder(new EmptyBorder(16, 16, 16, 16));
+        buildUi();
+        refresh();
+    }
+
+    private void buildUi() {
+        JPanel toolbar = UiComponents.createCardPanel(10);
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        left.setOpaque(false);
+
+        typeFilterBox.addItem("All Types");
+        for (MedicalRecordType type : MedicalRecordType.values()) {
+            typeFilterBox.addItem(type);
+        }
+        patientFilterBox.addActionListener(e -> {
+            if (!refreshing) {
+                reloadTableOnly();
+            }
+        });
+        typeFilterBox.addActionListener(e -> {
+            if (!refreshing) {
+                reloadTableOnly();
+            }
+        });
+
+        left.add(new JLabel("Patient:"));
+        left.add(patientFilterBox);
+        left.add(new JLabel("Record Type:"));
+        left.add(typeFilterBox);
+
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        right.setOpaque(false);
+        JButton createBtn = UiComponents.primaryButton("+ Create Medical Record (Factory)");
+        JButton deleteBtn = UiComponents.dangerButton("Delete Selected");
+        createBtn.addActionListener(e -> openCreateRecordDialog());
+        deleteBtn.addActionListener(e -> onDeleteSelected());
+        right.add(createBtn);
+        right.add(deleteBtn);
+
+        toolbar.add(left, BorderLayout.WEST);
+        toolbar.add(right, BorderLayout.EAST);
+
+        JPanel detailCard = UiComponents.createCardPanel(12);
+        detailCard.add(UiComponents.sectionTitle("Clinical Record Details"), BorderLayout.NORTH);
+        detailArea.setEditable(false);
+        detailArea.setLineWrap(true);
+        detailArea.setWrapStyleWord(true);
+        detailArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        detailArea.setBorder(new EmptyBorder(8, 8, 8, 8));
+        detailCard.add(new JScrollPane(detailArea), BorderLayout.CENTER);
+
+        table.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) {
+                showSelectedDetails();
+            }
+        });
+
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, UiComponents.wrapTable(table), detailCard);
+        split.setResizeWeight(0.62);
+
+        add(toolbar, BorderLayout.NORTH);
+        add(split, BorderLayout.CENTER);
+    }
+
+    public void refresh() {
+        refreshing = true;
+        try {
+            Object prevPatient = patientFilterBox.getSelectedItem();
+            Long prevId = (prevPatient instanceof Patient p) ? p.getId() : null;
+
+            patientFilterBox.removeAllItems();
+            patientFilterBox.addItem("All Patients");
+            for (Patient p : PatientDatabaseManager.getInstance().getAllPatients()) {
+                patientFilterBox.addItem(p);
+            }
+            if (prevId != null) {
+                for (int i = 1; i < patientFilterBox.getItemCount(); i++) {
+                    Patient item = (Patient) patientFilterBox.getItemAt(i);
+                    if (item.getId().equals(prevId)) {
+                        patientFilterBox.setSelectedIndex(i);
+                        break;
+                    }
+                }
+            }
+        } finally {
+            refreshing = false;
+        }
+        reloadTableOnly();
+    }
+
+    private void reloadTableOnly() {
+        ClinicRepository repo = controller.getActiveRepository();
+        Object selectedPatient = patientFilterBox.getSelectedItem();
+        Object selectedType = typeFilterBox.getSelectedItem();
+
+        List<MedicalRecord> records = (selectedPatient instanceof Patient p)
+                ? repo.findMedicalRecordsByPatient(p.getId())
+                : repo.findAllMedicalRecords();
+
+        if (selectedType instanceof MedicalRecordType type) {
+            records = records.stream().filter(r -> r.getRecordType() == type).toList();
+        }
+        displayedRecords = records;
+
+        Map<Long, String> patientNames = PatientDatabaseManager.getInstance().getAllPatients().stream()
+                .collect(Collectors.toMap(Patient::getId, Patient::getFullName, (a, b) -> a));
+
+        tableModel.setRowCount(0);
+        for (MedicalRecord r : displayedRecords) {
+            tableModel.addRow(new Object[]{
+                    r.getId(),
+                    r.getRecordDate(),
+                    r.getRecordType().getDisplayName(),
+                    patientNames.getOrDefault(r.getPatientId(), "#" + r.getPatientId()),
+                    r.getTitle(),
+                    r.getHighlightLine()
+            });
+        }
+        detailArea.setText(displayedRecords.isEmpty()
+                ? "No medical records match the current filter."
+                : "Select a record row to inspect its full clinical details.");
+    }
+
+    private void showSelectedDetails() {
+        int viewRow = table.getSelectedRow();
+        if (viewRow < 0) {
+            return;
+        }
+        int modelRow = table.convertRowIndexToModel(viewRow);
+        if (modelRow >= 0 && modelRow < displayedRecords.size()) {
+            detailArea.setText(displayedRecords.get(modelRow).formatDetails());
+        }
+    }
+
+    private void onDeleteSelected() {
+        int viewRow = table.getSelectedRow();
+        if (viewRow < 0) {
+            UiComponents.showError(this, "Select a medical record to delete.");
+            return;
+        }
+        int modelRow = table.convertRowIndexToModel(viewRow);
+        Long id = ((Number) tableModel.getValueAt(modelRow, 0)).longValue();
+        int confirm = JOptionPane.showConfirmDialog(this, "Delete this medical record?", "Confirm Delete", JOptionPane.YES_NO_OPTION);
+        if (confirm == JOptionPane.YES_OPTION) {
+            try {
+                controller.getActiveRepository().deleteMedicalRecord(id);
+                controller.notifyListeners();
+            } catch (Exception ex) {
+                UiComponents.showError(this, ex.getMessage());
+            }
+        }
+    }
+
+    private void openCreateRecordDialog() {
+        List<Patient> patients = PatientDatabaseManager.getInstance().getAllPatients();
+        if (patients.isEmpty()) {
+            UiComponents.showError(this, "Register at least one patient before creating a medical record.");
+            return;
+        }
+        List<Doctor> doctors = controller.getActiveRepository().findAllDoctors();
+
+        Frame owner = (Frame) SwingUtilities.getWindowAncestor(this);
+        JDialog dialog = new JDialog(owner, "Create Medical Record via MedicalRecordFactory", true);
+        JPanel root = new JPanel(new BorderLayout(12, 12));
+        root.setBorder(new EmptyBorder(16, 18, 14, 18));
+
+        JComboBox<MedicalRecordType> typeBox = new JComboBox<>(MedicalRecordType.values());
+        JComboBox<Patient> patientBox = new JComboBox<>(patients.toArray(new Patient[0]));
+        JComboBox<Doctor> doctorBox = new JComboBox<>(doctors.toArray(new Doctor[0]));
+        JTextField titleField = new JTextField(24);
+        JTextField dateField = new JTextField(LocalDate.now().toString(), 12);
+        JTextArea summaryArea = new JTextArea(3, 24);
+        summaryArea.setLineWrap(true);
+        summaryArea.setWrapStyleWord(true);
+
+        // Subtype-specific inputs
+        JTextField diagnosisField = new JTextField(24);
+        JTextField pastCondField = new JTextField(24);
+        JTextField familyHistField = new JTextField(24);
+
+        JTextField medNameField = new JTextField(20);
+        JTextField dosageField = new JTextField(14);
+        JTextField freqField = new JTextField(14);
+        JTextField durationField = new JTextField("14", 6);
+        JTextField instructionsField = new JTextField(24);
+
+        JTextField testNameField = new JTextField(20);
+        JTextField testValueField = new JTextField(12);
+        JTextField unitField = new JTextField(10);
+        JTextField refRangeField = new JTextField(16);
+        JCheckBox abnormalCheck = new JCheckBox("Flag as Abnormal");
+
+        CardLayout subtypeLayout = new CardLayout();
+        JPanel subtypeCards = new JPanel(subtypeLayout);
+        subtypeCards.add(UiComponents.buildFormGrid(new Object[][]{
+                {"Diagnosis*:", diagnosisField},
+                {"Past Conditions:", pastCondField},
+                {"Family History:", familyHistField}
+        }), MedicalRecordType.PATIENT_HISTORY.name());
+
+        subtypeCards.add(UiComponents.buildFormGrid(new Object[][]{
+                {"Medication Name*:", medNameField},
+                {"Dosage* (e.g. 500 mg):", dosageField},
+                {"Frequency* (e.g. Twice daily):", freqField},
+                {"Duration (days)*:", durationField},
+                {"Instructions:", instructionsField}
+        }), MedicalRecordType.PRESCRIPTION.name());
+
+        subtypeCards.add(UiComponents.buildFormGrid(new Object[][]{
+                {"Test Name*:", testNameField},
+                {"Measured Value*:", testValueField},
+                {"Unit (e.g. mg/dL):", unitField},
+                {"Reference Range:", refRangeField},
+                {"Status:", abnormalCheck}
+        }), MedicalRecordType.LAB_RESULT.name());
+
+        typeBox.addActionListener(e -> {
+            MedicalRecordType selected = (MedicalRecordType) typeBox.getSelectedItem();
+            if (selected != null) {
+                subtypeLayout.show(subtypeCards, selected.name());
+                dialog.pack();
+            }
+        });
+
+        JPanel commonPanel = UiComponents.buildFormGrid(new Object[][]{
+                {"Record Type*:", typeBox},
+                {"Patient*:", patientBox},
+                {"Doctor:", doctorBox},
+                {"Title*:", titleField},
+                {"Record Date (YYYY-MM-DD)*:", dateField},
+                {"Clinical Summary:", new JScrollPane(summaryArea)}
+        });
+
+        JPanel body = new JPanel(new BorderLayout(0, 12));
+        body.add(commonPanel, BorderLayout.NORTH);
+        body.add(subtypeCards, BorderLayout.CENTER);
+
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        JButton createBtn = UiComponents.primaryButton("Create Record");
+        JButton cancelBtn = UiComponents.secondaryButton("Cancel");
+
+        createBtn.addActionListener(e -> {
+            try {
+                MedicalRecordType type = (MedicalRecordType) typeBox.getSelectedItem();
+                Patient patient = (Patient) patientBox.getSelectedItem();
+                Doctor doctor = (Doctor) doctorBox.getSelectedItem();
+                LocalDate date = LocalDate.parse(dateField.getText().trim());
+
+                MedicalRecordRequest.Builder builder = MedicalRecordRequest.builder()
+                        .patientId(patient.getId())
+                        .doctorId(doctor != null ? doctor.getId() : null)
+                        .recordType(type)
+                        .title(titleField.getText())
+                        .recordDate(date)
+                        .summary(summaryArea.getText());
+
+                if (type == MedicalRecordType.PATIENT_HISTORY) {
+                    builder.diagnosis(diagnosisField.getText())
+                            .pastConditions(pastCondField.getText())
+                            .familyHistory(familyHistField.getText());
+                } else if (type == MedicalRecordType.PRESCRIPTION) {
+                    builder.medicationName(medNameField.getText())
+                            .dosage(dosageField.getText())
+                            .frequency(freqField.getText())
+                            .durationDays(Integer.parseInt(durationField.getText().trim()))
+                            .instructions(instructionsField.getText());
+                } else if (type == MedicalRecordType.LAB_RESULT) {
+                    builder.testName(testNameField.getText())
+                            .testValue(testValueField.getText())
+                            .unit(unitField.getText())
+                            .referenceRange(refRangeField.getText())
+                            .abnormal(abnormalCheck.isSelected());
+                }
+
+                MedicalRecord record = MedicalRecordFactory.createRecord(builder.build());
+                controller.getActiveRepository().saveMedicalRecord(record);
+                controller.notifyListeners();
+                dialog.dispose();
+            } catch (Exception ex) {
+                UiComponents.showError(dialog, "Could not create medical record:\n" + ex.getMessage());
+            }
+        });
+        cancelBtn.addActionListener(e -> dialog.dispose());
+
+        buttons.add(cancelBtn);
+        buttons.add(createBtn);
+
+        root.add(body, BorderLayout.CENTER);
+        root.add(buttons, BorderLayout.SOUTH);
+        dialog.setContentPane(root);
+        dialog.pack();
+        dialog.setLocationRelativeTo(owner);
+        dialog.setVisible(true);
+    }
+}
+

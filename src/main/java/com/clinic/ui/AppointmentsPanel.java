@@ -173,7 +173,7 @@ public class AppointmentsPanel extends JPanel {
                 patientBox.addItem(p);
             }
             if (prevPatient != null) {
-                selectById(patientBox, prevPatient.getId());
+                selectById(patientBox, prevPatient.getId(), Patient::getId);
             }
 
             doctorBox.removeAllItems();
@@ -181,7 +181,7 @@ public class AppointmentsPanel extends JPanel {
                 doctorBox.addItem(d);
             }
             if (prevDoctor != null) {
-                selectDoctorById(doctorBox, prevDoctor.getId());
+                selectById(doctorBox, prevDoctor.getId(), Doctor::getId);
             }
         } finally {
             refreshing = false;
@@ -268,13 +268,7 @@ public class AppointmentsPanel extends JPanel {
     }
 
     private Long getSelectedAppointmentId() {
-        int viewRow = table.getSelectedRow();
-        if (viewRow < 0) {
-            UiComponents.showError(this, "Please select an appointment first.");
-            return null;
-        }
-        int modelRow = table.convertRowIndexToModel(viewRow);
-        return ((Number) tableModel.getValueAt(modelRow, 0)).longValue();
+        return UiComponents.getSelectedRowId(this, table, tableModel, "appointment");
     }
 
     private void onCompleteSelected() {
@@ -348,18 +342,9 @@ public class AppointmentsPanel extends JPanel {
         }
     }
 
-    private void selectById(JComboBox<Patient> box, Long id) {
+    private <T> void selectById(JComboBox<T> box, Long id, java.util.function.Function<T, Long> idExtractor) {
         for (int i = 0; i < box.getItemCount(); i++) {
-            if (box.getItemAt(i).getId().equals(id)) {
-                box.setSelectedIndex(i);
-                return;
-            }
-        }
-    }
-
-    private void selectDoctorById(JComboBox<Doctor> box, Long id) {
-        for (int i = 0; i < box.getItemCount(); i++) {
-            if (box.getItemAt(i).getId().equals(id)) {
+            if (idExtractor.apply(box.getItemAt(i)).equals(id)) {
                 box.setSelectedIndex(i);
                 return;
             }

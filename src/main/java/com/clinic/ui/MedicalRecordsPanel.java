@@ -191,13 +191,10 @@ public class MedicalRecordsPanel extends JPanel {
     }
 
     private void onDeleteSelected() {
-        int viewRow = table.getSelectedRow();
-        if (viewRow < 0) {
-            UiComponents.showError(this, "Select a medical record to delete.");
+        Long id = UiComponents.getSelectedRowId(this, table, tableModel, "medical record");
+        if (id == null) {
             return;
         }
-        int modelRow = table.convertRowIndexToModel(viewRow);
-        Long id = ((Number) tableModel.getValueAt(modelRow, 0)).longValue();
         int confirm = JOptionPane.showConfirmDialog(this, "Delete this medical record?", "Confirm Delete", JOptionPane.YES_NO_OPTION);
         if (confirm == JOptionPane.YES_OPTION) {
             try {
@@ -304,7 +301,7 @@ public class MedicalRecordsPanel extends JPanel {
                 Doctor doctor = (Doctor) doctorBox.getSelectedItem();
                 LocalDate date = LocalDate.parse(dateField.getText().trim());
 
-                MedicalRecordRequest.Builder builder = MedicalRecordRequest.builder()
+                MedicalRecordRequest request = new MedicalRecordRequest()
                         .patientId(patient.getId())
                         .doctorId(doctor != null ? doctor.getId() : null)
                         .recordType(type)
@@ -313,24 +310,24 @@ public class MedicalRecordsPanel extends JPanel {
                         .summary(summaryArea.getText());
 
                 if (type == MedicalRecordType.PATIENT_HISTORY) {
-                    builder.diagnosis(diagnosisField.getText())
+                    request.diagnosis(diagnosisField.getText())
                             .pastConditions(pastCondField.getText())
                             .familyHistory(familyHistField.getText());
                 } else if (type == MedicalRecordType.PRESCRIPTION) {
-                    builder.medicationName(medNameField.getText())
+                    request.medicationName(medNameField.getText())
                             .dosage(dosageField.getText())
                             .frequency(freqField.getText())
                             .durationDays(Integer.parseInt(durationField.getText().trim()))
                             .instructions(instructionsField.getText());
                 } else if (type == MedicalRecordType.LAB_RESULT) {
-                    builder.testName(testNameField.getText())
+                    request.testName(testNameField.getText())
                             .testValue(testValueField.getText())
                             .unit(unitField.getText())
                             .referenceRange(refRangeField.getText())
                             .abnormal(abnormalCheck.isSelected());
                 }
 
-                MedicalRecord record = MedicalRecordFactory.createRecord(builder.build());
+                MedicalRecord record = MedicalRecordFactory.createRecord(request);
                 controller.getActiveRepository().saveMedicalRecord(record);
                 controller.notifyListeners();
                 dialog.dispose();

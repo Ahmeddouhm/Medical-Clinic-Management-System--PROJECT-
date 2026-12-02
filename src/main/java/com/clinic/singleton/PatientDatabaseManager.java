@@ -6,120 +6,68 @@ import com.clinic.persistence.InMemoryClinicRepository;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
- * Singleton Pattern: Central manager for all patient data operations,
- * ensuring consistent, thread-safe access and updates across the application.
+ * Singleton Pattern: manages all patient data access and updates consistently.
  */
 public final class PatientDatabaseManager {
 
-    private static volatile PatientDatabaseManager instance;
-
-    private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
-    private volatile ClinicRepository repository;
+    private static PatientDatabaseManager instance;
+    private ClinicRepository repository;
 
     private PatientDatabaseManager() {
         this.repository = new InMemoryClinicRepository();
     }
 
-    /**
-     * Returns the single global {@link PatientDatabaseManager} instance using double-checked locking.
-     */
-    public static PatientDatabaseManager getInstance() {
-        PatientDatabaseManager current = instance;
-        if (current == null) {
-            synchronized (PatientDatabaseManager.class) {
-                current = instance;
-                if (current == null) {
-                    current = new PatientDatabaseManager();
-                    instance = current;
-                }
-            }
+    /** Returns the single shared {@link PatientDatabaseManager} instance. */
+    public static synchronized PatientDatabaseManager getInstance() {
+        if (instance == null) {
+            instance = new PatientDatabaseManager();
         }
-        return current;
+        return instance;
     }
 
-    /**
-     * Binds the active persistence repository (e.g., PostgreSQL or In-Memory).
-     */
-    public void setRepository(ClinicRepository repository) {
+    public synchronized void setRepository(ClinicRepository repository) {
         if (repository == null) {
             throw new IllegalArgumentException("Repository cannot be null.");
         }
-        lock.writeLock().lock();
-        try {
-            this.repository = repository;
-        } finally {
-            lock.writeLock().unlock();
-        }
+        this.repository = repository;
     }
 
-    public ClinicRepository getRepository() {
+    public synchronized ClinicRepository getRepository() {
         return repository;
     }
 
-    public List<Patient> getAllPatients() {
-        lock.readLock().lock();
-        try {
-            return repository.findAllPatients();
-        } finally {
-            lock.readLock().unlock();
-        }
+    public synchronized List<Patient> getAllPatients() {
+        return repository.findAllPatients();
     }
 
-    public Optional<Patient> getPatientById(Long id) {
-        lock.readLock().lock();
-        try {
-            return repository.findPatientById(id);
-        } finally {
-            lock.readLock().unlock();
-        }
+    public synchronized Optional<Patient> getPatientById(Long id) {
+        return repository.findPatientById(id);
     }
 
-    public List<Patient> searchPatients(String query) {
-        lock.readLock().lock();
-        try {
-            return repository.searchPatients(query);
-        } finally {
-            lock.readLock().unlock();
-        }
+    public synchronized List<Patient> searchPatients(String query) {
+        return repository.searchPatients(query);
     }
 
-    public Patient registerPatient(Patient patient) {
+    public synchronized Patient registerPatient(Patient patient) {
         if (patient == null) {
             throw new IllegalArgumentException("Patient cannot be null.");
         }
-        lock.writeLock().lock();
-        try {
-            return repository.savePatient(patient);
-        } finally {
-            lock.writeLock().unlock();
-        }
+        return repository.savePatient(patient);
     }
 
-    public Patient updatePatient(Patient patient) {
+    public synchronized Patient updatePatient(Patient patient) {
         if (patient == null || patient.getId() == null) {
             throw new IllegalArgumentException("Patient and patient ID are required for update.");
         }
-        lock.writeLock().lock();
-        try {
-            return repository.updatePatient(patient);
-        } finally {
-            lock.writeLock().unlock();
-        }
+        return repository.updatePatient(patient);
     }
 
-    public void deletePatient(Long id) {
+    public synchronized void deletePatient(Long id) {
         if (id == null) {
             throw new IllegalArgumentException("Patient ID is required for deletion.");
         }
-        lock.writeLock().lock();
-        try {
-            repository.deletePatient(id);
-        } finally {
-            lock.writeLock().unlock();
-        }
+        repository.deletePatient(id);
     }
 }
-

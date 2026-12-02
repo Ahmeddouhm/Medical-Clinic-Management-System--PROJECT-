@@ -168,13 +168,10 @@ public class DoctorsPanel extends JPanel {
     }
 
     private void onDeleteSelected() {
-        int viewRow = table.getSelectedRow();
-        if (viewRow < 0) {
-            UiComponents.showError(this, "Select a doctor to remove.");
+        Long id = UiComponents.getSelectedRowId(this, table, tableModel, "doctor");
+        if (id == null) {
             return;
         }
-        int modelRow = table.convertRowIndexToModel(viewRow);
-        Long id = ((Number) tableModel.getValueAt(modelRow, 0)).longValue();
         int confirm = JOptionPane.showConfirmDialog(
                 this,
                 "Remove selected doctor and their scheduled appointments?",

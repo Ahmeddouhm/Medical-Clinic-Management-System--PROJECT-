@@ -104,13 +104,7 @@ public class PatientsPanel extends JPanel {
     }
 
     private Long getSelectedPatientId() {
-        int viewRow = table.getSelectedRow();
-        if (viewRow < 0) {
-            UiComponents.showError(this, "Please select a patient row first.");
-            return null;
-        }
-        int modelRow = table.convertRowIndexToModel(viewRow);
-        return ((Number) tableModel.getValueAt(modelRow, 0)).longValue();
+        return UiComponents.getSelectedRowId(this, table, tableModel, "patient");
     }
 
     private void onEditSelected() {

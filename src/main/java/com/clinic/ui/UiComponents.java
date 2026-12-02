@@ -139,6 +139,17 @@ public final class UiComponents {
         JOptionPane.showMessageDialog(parent, message, title, JOptionPane.INFORMATION_MESSAGE);
     }
 
+    /** Returns the Long ID in column 0 of the selected row, or {@code null} after showing an error. */
+    public static Long getSelectedRowId(Component parent, JTable table, DefaultTableModel model, String itemLabel) {
+        int viewRow = table.getSelectedRow();
+        if (viewRow < 0) {
+            showError(parent, "Please select a " + itemLabel + " first.");
+            return null;
+        }
+        int modelRow = table.convertRowIndexToModel(viewRow);
+        return ((Number) model.getValueAt(modelRow, 0)).longValue();
+    }
+
     /**
      * Builds a two-column form grid from {@code {label, component}} pairs.
      */

@@ -18,6 +18,15 @@ A Java 21 desktop application with a modern Swing + FlatLaf GUI and PostgreSQL J
 2. **`MedicalRecordFactory`** (`com.clinic.factory.MedicalRecordFactory`):
    - Instantiates concrete `MedicalRecord` subtypes (`PatientHistoryRecord`, `PrescriptionRecord`, `LabResultRecord`) based on `MedicalRecordType`.
 
+## SOLID Principles Applied (3 Principles)
+
+1. **Single Responsibility Principle (SRP):**
+   - Each class has a single focused responsibility: `ThemeManager` handles FlatLaf theme setup/toggling, `ClinicMainFrame` handles window navigation, `DatabaseConfig` handles properties I/O, `SchemaInitializer` handles DDL execution, `DoctorFactory` / `MedicalRecordFactory` handle object creation, and `PatientDatabaseManager` / `AppointmentSchedulingSystem` handle patient & slot rules.
+2. **Interface Segregation Principle (ISP):**
+   - Persistence is split into four small, role-specific interfaces: `PatientRepository`, `DoctorRepository`, `AppointmentRepository`, and `MedicalRecordRepository` (united by `ClinicRepository`). `PatientDatabaseManager` depends only on `PatientRepository`, and `AppointmentSchedulingSystem` depends only on the repositories it actually uses.
+3. **Dependency Inversion Principle (DIP):**
+   - High-level Singletons (`PatientDatabaseManager`, `AppointmentSchedulingSystem`) and `ClinicAppController` depend on repository interfaces rather than concrete storage classes (`PostgresClinicRepository` or `InMemoryClinicRepository`), allowing seamless switching between PostgreSQL and In-Memory mode.
+
 ## Connecting PostgreSQL
 
 You can connect to PostgreSQL in either of two ways:

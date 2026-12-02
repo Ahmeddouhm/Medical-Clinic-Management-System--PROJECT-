@@ -2,6 +2,7 @@ package com.clinic.singleton;
 
 import com.clinic.model.Patient;
 import com.clinic.persistence.InMemoryClinicRepository;
+import com.clinic.persistence.PatientRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -112,6 +113,13 @@ class PatientDatabaseManagerTest {
             }
         }
         assertEquals(threads, manager.getAllPatients().size());
+    }
+
+    @Test
+    void acceptsSegregatedPatientRepositoryAbstraction() {
+        PatientRepository patientOnlyRepo = new InMemoryClinicRepository();
+        manager.setRepository(patientOnlyRepo);
+        assertSame(patientOnlyRepo, manager.getRepository());
     }
 }
 

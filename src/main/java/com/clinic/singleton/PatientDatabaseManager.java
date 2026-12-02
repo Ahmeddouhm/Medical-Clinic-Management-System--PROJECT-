@@ -1,19 +1,20 @@
 package com.clinic.singleton;
 
 import com.clinic.model.Patient;
-import com.clinic.persistence.ClinicRepository;
 import com.clinic.persistence.InMemoryClinicRepository;
+import com.clinic.persistence.PatientRepository;
 
 import java.util.List;
 import java.util.Optional;
 
 /**
- * Singleton Pattern: manages all patient data access and updates consistently.
+ * Singleton Pattern + DIP + ISP: manages patient data consistently while depending only
+ * on the segregated {@link PatientRepository} abstraction.
  */
 public final class PatientDatabaseManager {
 
     private static PatientDatabaseManager instance;
-    private ClinicRepository repository;
+    private PatientRepository repository;
 
     private PatientDatabaseManager() {
         this.repository = new InMemoryClinicRepository();
@@ -27,14 +28,14 @@ public final class PatientDatabaseManager {
         return instance;
     }
 
-    public synchronized void setRepository(ClinicRepository repository) {
+    public synchronized void setRepository(PatientRepository repository) {
         if (repository == null) {
             throw new IllegalArgumentException("Repository cannot be null.");
         }
         this.repository = repository;
     }
 
-    public synchronized ClinicRepository getRepository() {
+    public synchronized PatientRepository getRepository() {
         return repository;
     }
 

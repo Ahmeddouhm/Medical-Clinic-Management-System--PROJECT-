@@ -3,12 +3,11 @@ package com.clinic;
 import com.clinic.persistence.PostgresClinicRepository;
 import com.clinic.ui.ClinicAppController;
 import com.clinic.ui.ClinicMainFrame;
+import com.clinic.ui.ThemeManager;
 import com.clinic.ui.UiComponents;
-import com.formdev.flatlaf.FlatLightLaf;
 
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
-import javax.swing.UIManager;
 
 /**
  * Application entry point launching the Medical Clinic Management System GUI.
@@ -19,10 +18,7 @@ public final class Main {
     }
 
     public static void main(String[] args) {
-        FlatLightLaf.setup();
-        UIManager.put("Component.arc", 10);
-        UIManager.put("Button.arc", 10);
-        UIManager.put("TextComponent.arc", 8);
+        ThemeManager.applyDefaultTheme();
 
         SwingUtilities.invokeLater(() -> {
             ClinicAppController controller = new ClinicAppController();

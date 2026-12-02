@@ -2,9 +2,6 @@ package com.clinic.ui;
 
 import com.clinic.persistence.SampleDataSeeder;
 import com.formdev.flatlaf.FlatClientProperties;
-import com.formdev.flatlaf.FlatDarkLaf;
-import com.formdev.flatlaf.FlatLaf;
-import com.formdev.flatlaf.FlatLightLaf;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -14,7 +11,6 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
-import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
 import java.awt.BorderLayout;
@@ -48,7 +44,7 @@ public class ClinicMainFrame extends JFrame {
     private JPanel sidebarPanel;
     private JPanel headerPanel;
     private String currentNavKey = NAV_DASHBOARD;
-    private boolean darkTheme = false;
+    private final ThemeManager themeManager = new ThemeManager();
 
     private final DashboardPanel dashboardPanel;
     private final PatientsPanel patientsPanel;
@@ -231,15 +227,8 @@ public class ClinicMainFrame extends JFrame {
     }
 
     private void toggleTheme() {
-        darkTheme = !darkTheme;
         try {
-            if (darkTheme) {
-                FlatDarkLaf.setup();
-            } else {
-                FlatLightLaf.setup();
-            }
-            FlatLaf.updateUI();
-            SwingUtilities.updateComponentTreeUI(this);
+            themeManager.toggleTheme(this);
             sidebarPanel.setBorder(BorderFactory.createCompoundBorder(
                     BorderFactory.createMatteBorder(0, 0, 0, 1, UiComponents.borderColor()),
                     new EmptyBorder(18, 14, 16, 14)

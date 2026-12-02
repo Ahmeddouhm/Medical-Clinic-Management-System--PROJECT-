@@ -12,27 +12,26 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Thread-safe in-memory {@link ClinicRepository} used for tests and offline preview mode.
+ * Simple in-memory {@link ClinicRepository} backed by HashMaps (used for unit tests).
  */
 public class InMemoryClinicRepository implements ClinicRepository {
 
-    private final AtomicLong patientSeq = new AtomicLong(1);
-    private final AtomicLong doctorSeq = new AtomicLong(1);
-    private final AtomicLong appointmentSeq = new AtomicLong(1);
-    private final AtomicLong recordSeq = new AtomicLong(1);
+    private long nextPatientId = 1;
+    private long nextDoctorId = 1;
+    private long nextAppointmentId = 1;
+    private long nextRecordId = 1;
 
-    private final Map<Long, Patient> patients = new ConcurrentHashMap<>();
-    private final Map<Long, Doctor> doctors = new ConcurrentHashMap<>();
-    private final Map<Long, Appointment> appointments = new ConcurrentHashMap<>();
-    private final Map<Long, MedicalRecord> medicalRecords = new ConcurrentHashMap<>();
+    private final Map<Long, Patient> patients = new HashMap<>();
+    private final Map<Long, Doctor> doctors = new HashMap<>();
+    private final Map<Long, Appointment> appointments = new HashMap<>();
+    private final Map<Long, MedicalRecord> medicalRecords = new HashMap<>();
 
     @Override
     public String getStorageLabel() {
@@ -40,92 +39,118 @@ public class InMemoryClinicRepository implements ClinicRepository {
     }
 
     @Override
-    public List<Patient> findAllPatients() {
-        return patients.values().stream()
-                .sorted(Comparator.comparing(Patient::getId))
-                .toList();
+    public synchronized List<Patient> findAllPatients() {
+        List<Patient> list = new ArrayList<>(patients.values());
+        list.sort(Comparator.comparing(Patient::getId));
+        return list;
     }
 
     @Override
-    public Optional<Patient> findPatientById(Long id) {
-        return id == null ? Optional.empty() : Optional.ofNullable(patients.get(id));
+    public synchronized Optional<Patient> findPatientById(Long id) {
+        if (id == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(patients.get(id));
     }
 
     @Override
-    public List<Patient> searchPatients(String query) {
+    public synchronized List<Patient> searchPatients(String query) {
         if (query == null || query.isBlank()) {
             return findAllPatients();
         }
-        String needle = query.trim().toLowerCase(Locale.ROOT);
-        return patients.values().stream()
-                .filter(p -> p.getFullName().toLowerCase(Locale.ROOT).contains(needle)
-                        || p.getPhone().toLowerCase(Locale.ROOT).contains(needle)
-                        || p.getEmail().toLowerCase(Locale.ROOT).contains(needle))
-                .sorted(Comparator.comparing(Patient::getId))
-                .toList();
+        String needle = query.trim().toLowerCase();
+        List<Patient> result = new ArrayList<>();
+        for (Patient p : findAllPatients()) {
+            if (p.getFullName().toLowerCase().contains(needle)
+                    || p.getPhone().toLowerCase().contains(needle)
+                    || p.getEmail().toLowerCase().contains(needle)) {
+                result.add(p);
+            }
+        }
+        return result;
     }
 
     @Override
-    public Patient savePatient(Patient patient) {
-        long id = patient.getId() != null ? patient.getId() : patientSeq.getAndIncrement();
-        patientSeq.accumulateAndGet(id + 1, Math::max);
-        Patient stored = copyPatient(id, patient);
-        patients.put(id, stored);
-        return stored;
+    public synchronized Patient savePatient(Patient patient) {
+        long id = patient.getId() != null ? patient.getId() : nextPatientId++;
+        if (id >= nextPatientId) {
+            nextPatientId = id + 1;
+        }
+        Patient copy = copyPatient(id, patient);
+        patients.put(id, copy);
+        return copy;
     }
 
     @Override
-    public Patient updatePatient(Patient patient) {
+    public synchronized Patient updatePatient(Patient patient) {
         if (patient.getId() == null || !patients.containsKey(patient.getId())) {
             throw new IllegalArgumentException("Patient not found with ID: " + patient.getId());
         }
-        Patient stored = copyPatient(patient.getId(), patient);
-        patients.put(patient.getId(), stored);
-        return stored;
+        Patient copy = copyPatient(patient.getId(), patient);
+        patients.put(patient.getId(), copy);
+        return copy;
     }
 
     @Override
-    public void deletePatient(Long id) {
+    public synchronized void deletePatient(Long id) {
         patients.remove(id);
-        appointments.values().removeIf(a -> a.getPatientId().equals(id));
-        medicalRecords.values().removeIf(r -> r.getPatientId().equals(id));
+        Iterator<Appointment> apptIt = appointments.values().iterator();
+        while (apptIt.hasNext()) {
+            if (apptIt.next().getPatientId().equals(id)) {
+                apptIt.remove();
+            }
+        }
+        Iterator<MedicalRecord> recIt = medicalRecords.values().iterator();
+        while (recIt.hasNext()) {
+            if (recIt.next().getPatientId().equals(id)) {
+                recIt.remove();
+            }
+        }
     }
 
     @Override
-    public List<Doctor> findAllDoctors() {
-        return doctors.values().stream()
-                .sorted(Comparator.comparing(Doctor::getId))
-                .toList();
+    public synchronized List<Doctor> findAllDoctors() {
+        List<Doctor> list = new ArrayList<>(doctors.values());
+        list.sort(Comparator.comparing(Doctor::getId));
+        return list;
     }
 
     @Override
-    public Optional<Doctor> findDoctorById(Long id) {
-        return id == null ? Optional.empty() : Optional.ofNullable(doctors.get(id));
+    public synchronized Optional<Doctor> findDoctorById(Long id) {
+        if (id == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(doctors.get(id));
     }
 
     @Override
-    public List<Doctor> findDoctorsBySpecialization(DoctorSpecialization specialization) {
+    public synchronized List<Doctor> findDoctorsBySpecialization(DoctorSpecialization specialization) {
         if (specialization == null) {
             return findAllDoctors();
         }
-        return doctors.values().stream()
-                .filter(d -> d.getSpecialization() == specialization)
-                .sorted(Comparator.comparing(Doctor::getId))
-                .toList();
+        List<Doctor> result = new ArrayList<>();
+        for (Doctor d : findAllDoctors()) {
+            if (d.getSpecialization() == specialization) {
+                result.add(d);
+            }
+        }
+        return result;
     }
 
     @Override
     public synchronized Doctor saveDoctor(Doctor doctor) {
-        boolean duplicateLicense = doctors.values().stream()
-                .anyMatch(d -> d.getLicenseNumber().equalsIgnoreCase(doctor.getLicenseNumber()));
-        if (duplicateLicense) {
-            throw new IllegalArgumentException("A doctor with license number '" + doctor.getLicenseNumber() + "' already exists.");
+        for (Doctor existing : doctors.values()) {
+            if (existing.getLicenseNumber().equalsIgnoreCase(doctor.getLicenseNumber())) {
+                throw new IllegalArgumentException("A doctor with license number '" + doctor.getLicenseNumber() + "' already exists.");
+            }
         }
-        long id = doctor.getId() != null ? doctor.getId() : doctorSeq.getAndIncrement();
-        doctorSeq.accumulateAndGet(id + 1, Math::max);
-        Doctor stored = copyDoctor(id, doctor);
-        doctors.put(id, stored);
-        return stored;
+        long id = doctor.getId() != null ? doctor.getId() : nextDoctorId++;
+        if (id >= nextDoctorId) {
+            nextDoctorId = id + 1;
+        }
+        Doctor copy = copyDoctor(id, doctor);
+        doctors.put(id, copy);
+        return copy;
     }
 
     @Override
@@ -133,56 +158,66 @@ public class InMemoryClinicRepository implements ClinicRepository {
         if (doctor.getId() == null || !doctors.containsKey(doctor.getId())) {
             throw new IllegalArgumentException("Doctor not found with ID: " + doctor.getId());
         }
-        boolean duplicateLicense = doctors.values().stream()
-                .anyMatch(d -> !d.getId().equals(doctor.getId())
-                        && d.getLicenseNumber().equalsIgnoreCase(doctor.getLicenseNumber()));
-        if (duplicateLicense) {
-            throw new IllegalArgumentException("A doctor with license number '" + doctor.getLicenseNumber() + "' already exists.");
+        for (Doctor existing : doctors.values()) {
+            if (!existing.getId().equals(doctor.getId())
+                    && existing.getLicenseNumber().equalsIgnoreCase(doctor.getLicenseNumber())) {
+                throw new IllegalArgumentException("A doctor with license number '" + doctor.getLicenseNumber() + "' already exists.");
+            }
         }
-        Doctor stored = copyDoctor(doctor.getId(), doctor);
-        doctors.put(doctor.getId(), stored);
-        return stored;
+        Doctor copy = copyDoctor(doctor.getId(), doctor);
+        doctors.put(doctor.getId(), copy);
+        return copy;
     }
 
     @Override
-    public void deleteDoctor(Long id) {
+    public synchronized void deleteDoctor(Long id) {
         doctors.remove(id);
-        appointments.values().removeIf(a -> a.getDoctorId().equals(id));
+        Iterator<Appointment> it = appointments.values().iterator();
+        while (it.hasNext()) {
+            if (it.next().getDoctorId().equals(id)) {
+                it.remove();
+            }
+        }
     }
 
     @Override
-    public List<Appointment> findAllAppointments() {
-        return appointments.values().stream()
-                .sorted(Comparator.comparing(Appointment::getAppointmentDate)
-                        .thenComparing(Appointment::getTimeSlot))
-                .toList();
+    public synchronized List<Appointment> findAllAppointments() {
+        List<Appointment> list = new ArrayList<>(appointments.values());
+        list.sort(Comparator.comparing(Appointment::getAppointmentDate).thenComparing(Appointment::getTimeSlot));
+        return list;
     }
 
     @Override
-    public Optional<Appointment> findAppointmentById(Long id) {
-        return id == null ? Optional.empty() : Optional.ofNullable(appointments.get(id));
+    public synchronized Optional<Appointment> findAppointmentById(Long id) {
+        if (id == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(appointments.get(id));
     }
 
     @Override
-    public List<Appointment> findAppointmentsByDoctorAndDate(Long doctorId, LocalDate date) {
-        return appointments.values().stream()
-                .filter(a -> a.getDoctorId().equals(doctorId) && a.getAppointmentDate().equals(date))
-                .sorted(Comparator.comparing(Appointment::getTimeSlot))
-                .toList();
+    public synchronized List<Appointment> findAppointmentsByDoctorAndDate(Long doctorId, LocalDate date) {
+        List<Appointment> result = new ArrayList<>();
+        for (Appointment a : findAllAppointments()) {
+            if (a.getDoctorId().equals(doctorId) && a.getAppointmentDate().equals(date)) {
+                result.add(a);
+            }
+        }
+        return result;
     }
 
     @Override
     public synchronized Appointment bookAppointmentAtomically(Appointment appointment) {
-        boolean slotTaken = appointments.values().stream()
-                .anyMatch(existing -> existing.getDoctorId().equals(appointment.getDoctorId())
-                        && existing.getAppointmentDate().equals(appointment.getAppointmentDate())
-                        && existing.getTimeSlot().equals(appointment.getTimeSlot())
-                        && existing.getStatus() != AppointmentStatus.CANCELLED);
-        if (slotTaken) {
-            throw new IllegalStateException("Slot " + appointment.getTimeSlot()
-                    + " on " + appointment.getAppointmentDate() + " is already booked.");
+        for (Appointment existing : appointments.values()) {
+            if (existing.getDoctorId().equals(appointment.getDoctorId())
+                    && existing.getAppointmentDate().equals(appointment.getAppointmentDate())
+                    && existing.getTimeSlot().equals(appointment.getTimeSlot())
+                    && existing.getStatus() != AppointmentStatus.CANCELLED) {
+                throw new IllegalStateException("Slot " + appointment.getTimeSlot()
+                        + " on " + appointment.getAppointmentDate() + " is already booked.");
+            }
         }
-        long id = appointmentSeq.getAndIncrement();
+        long id = nextAppointmentId++;
         Appointment stored = new Appointment(
                 id,
                 appointment.getPatientId(),
@@ -215,14 +250,14 @@ public class InMemoryClinicRepository implements ClinicRepository {
         if (existing == null) {
             throw new IllegalArgumentException("Appointment not found with ID: " + appointmentId);
         }
-        boolean slotTaken = appointments.values().stream()
-                .anyMatch(other -> !other.getId().equals(appointmentId)
-                        && other.getDoctorId().equals(existing.getDoctorId())
-                        && other.getAppointmentDate().equals(newDate)
-                        && other.getTimeSlot().equals(newTimeSlot)
-                        && other.getStatus() != AppointmentStatus.CANCELLED);
-        if (slotTaken) {
-            throw new IllegalStateException("Target slot " + newTimeSlot + " on " + newDate + " is already booked.");
+        for (Appointment other : appointments.values()) {
+            if (!other.getId().equals(appointmentId)
+                    && other.getDoctorId().equals(existing.getDoctorId())
+                    && other.getAppointmentDate().equals(newDate)
+                    && other.getTimeSlot().equals(newTimeSlot)
+                    && other.getStatus() != AppointmentStatus.CANCELLED) {
+                throw new IllegalStateException("Target slot " + newTimeSlot + " on " + newDate + " is already booked.");
+            }
         }
         Appointment updated = new Appointment(
                 existing.getId(),
@@ -239,15 +274,15 @@ public class InMemoryClinicRepository implements ClinicRepository {
     }
 
     @Override
-    public List<MedicalRecord> findAllMedicalRecords() {
-        return medicalRecords.values().stream()
-                .sorted(Comparator.comparing(MedicalRecord::getRecordDate).reversed()
-                        .thenComparing(MedicalRecord::getId, Comparator.reverseOrder()))
-                .toList();
+    public synchronized List<MedicalRecord> findAllMedicalRecords() {
+        List<MedicalRecord> list = new ArrayList<>(medicalRecords.values());
+        list.sort(Comparator.comparing(MedicalRecord::getRecordDate).reversed()
+                .thenComparing(MedicalRecord::getId, Comparator.reverseOrder()));
+        return list;
     }
 
     @Override
-    public List<MedicalRecord> findMedicalRecordsByPatient(Long patientId) {
+    public synchronized List<MedicalRecord> findMedicalRecordsByPatient(Long patientId) {
         List<MedicalRecord> result = new ArrayList<>();
         for (MedicalRecord r : findAllMedicalRecords()) {
             if (r.getPatientId().equals(patientId)) {
@@ -258,15 +293,18 @@ public class InMemoryClinicRepository implements ClinicRepository {
     }
 
     @Override
-    public MedicalRecord saveMedicalRecord(MedicalRecord record) {
-        long id = record.getId() != null ? record.getId() : recordSeq.getAndIncrement();
+    public synchronized MedicalRecord saveMedicalRecord(MedicalRecord record) {
+        long id = record.getId() != null ? record.getId() : nextRecordId++;
+        if (id >= nextRecordId) {
+            nextRecordId = id + 1;
+        }
         record.setId(id);
         medicalRecords.put(id, record);
         return record;
     }
 
     @Override
-    public void deleteMedicalRecord(Long id) {
+    public synchronized void deleteMedicalRecord(Long id) {
         medicalRecords.remove(id);
     }
 
@@ -299,4 +337,3 @@ public class InMemoryClinicRepository implements ClinicRepository {
         );
     }
 }
-

@@ -55,13 +55,18 @@ public final class DoctorFactory {
         if (specialization == null) {
             throw new IllegalArgumentException("Doctor specialization is required.");
         }
-        return switch (specialization) {
-            case CARDIOLOGIST -> new Cardiologist(
-                    id, fullName, licenseNumber, phone, consultationFee, workingDays, startHour, endHour, slotMinutes);
-            case NEUROLOGIST -> new Neurologist(
-                    id, fullName, licenseNumber, phone, consultationFee, workingDays, startHour, endHour, slotMinutes);
-            case GENERAL_PRACTITIONER -> new GeneralPractitioner(
-                    id, fullName, licenseNumber, phone, consultationFee, workingDays, startHour, endHour, slotMinutes);
-        };
+        switch (specialization) {
+            case CARDIOLOGIST:
+                return new Cardiologist(
+                        id, fullName, licenseNumber, phone, consultationFee, workingDays, startHour, endHour, slotMinutes);
+            case NEUROLOGIST:
+                return new Neurologist(
+                        id, fullName, licenseNumber, phone, consultationFee, workingDays, startHour, endHour, slotMinutes);
+            case GENERAL_PRACTITIONER:
+                return new GeneralPractitioner(
+                        id, fullName, licenseNumber, phone, consultationFee, workingDays, startHour, endHour, slotMinutes);
+            default:
+                throw new IllegalArgumentException("Unsupported specialization: " + specialization);
+        }
     }
 }

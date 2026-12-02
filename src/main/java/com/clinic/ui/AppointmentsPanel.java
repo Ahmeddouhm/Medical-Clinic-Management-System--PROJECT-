@@ -1,7 +1,6 @@
 package com.clinic.ui;
 
 import com.clinic.model.Appointment;
-import com.clinic.model.AppointmentStatus;
 import com.clinic.model.Doctor;
 import com.clinic.model.Patient;
 import com.clinic.persistence.ClinicRepository;
@@ -19,14 +18,12 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
-import java.awt.Insets;
+import java.awt.GridLayout;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
  * Appointment booking and schedule management panel backed by {@link AppointmentSchedulingSystem} Singleton.
@@ -60,12 +57,6 @@ public class AppointmentsPanel extends JPanel {
         JPanel bookingCard = UiComponents.createCardPanel(12);
         bookingCard.add(UiComponents.sectionTitle("Book Appointment (Singleton Slot Lock)"), BorderLayout.NORTH);
 
-        JPanel formGrid = new JPanel(new GridBagLayout());
-        formGrid.setOpaque(false);
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(4, 6, 4, 6);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-
         JButton refreshSlotsBtn = UiComponents.secondaryButton("Load Slots");
         JButton bookBtn = UiComponents.primaryButton("Book Slot");
 
@@ -78,52 +69,25 @@ public class AppointmentsPanel extends JPanel {
         dateField.addActionListener(e -> reloadAvailableSlots());
         bookBtn.addActionListener(e -> onBookAppointment());
 
-        gbc.gridy = 0;
-        gbc.gridx = 0;
-        formGrid.add(new JLabel("Patient:"), gbc);
-        gbc.gridx = 1;
-        gbc.weightx = 1.0;
-        formGrid.add(patientBox, gbc);
-
-        gbc.gridx = 2;
-        gbc.weightx = 0;
-        formGrid.add(new JLabel("Doctor:"), gbc);
-        gbc.gridx = 3;
-        gbc.weightx = 1.0;
-        formGrid.add(doctorBox, gbc);
-
-        gbc.gridy = 1;
-        gbc.gridx = 0;
-        gbc.weightx = 0;
-        formGrid.add(new JLabel("Date (YYYY-MM-DD):"), gbc);
-        gbc.gridx = 1;
-        gbc.weightx = 1.0;
         JPanel dateWrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         dateWrap.setOpaque(false);
         dateWrap.add(dateField);
         dateWrap.add(refreshSlotsBtn);
-        formGrid.add(dateWrap, gbc);
 
-        gbc.gridx = 2;
-        gbc.weightx = 0;
-        formGrid.add(new JLabel("Available Slot:"), gbc);
-        gbc.gridx = 3;
-        gbc.weightx = 1.0;
-        formGrid.add(slotBox, gbc);
-
-        gbc.gridy = 2;
-        gbc.gridx = 0;
-        gbc.weightx = 0;
-        formGrid.add(new JLabel("Visit Reason*:"), gbc);
-        gbc.gridx = 1;
-        gbc.gridwidth = 2;
-        gbc.weightx = 1.0;
-        formGrid.add(reasonField, gbc);
-
-        gbc.gridx = 3;
-        gbc.gridwidth = 1;
-        gbc.weightx = 0;
-        formGrid.add(bookBtn, gbc);
+        JPanel formGrid = new JPanel(new GridLayout(3, 4, 10, 8));
+        formGrid.setOpaque(false);
+        formGrid.add(new JLabel("Patient:"));
+        formGrid.add(patientBox);
+        formGrid.add(new JLabel("Doctor:"));
+        formGrid.add(doctorBox);
+        formGrid.add(new JLabel("Date (YYYY-MM-DD):"));
+        formGrid.add(dateWrap);
+        formGrid.add(new JLabel("Available Slot:"));
+        formGrid.add(slotBox);
+        formGrid.add(new JLabel("Visit Reason*:"));
+        formGrid.add(reasonField);
+        formGrid.add(new JLabel(""));
+        formGrid.add(bookBtn);
 
         bookingCard.add(formGrid, BorderLayout.CENTER);
 
@@ -173,7 +137,7 @@ public class AppointmentsPanel extends JPanel {
                 patientBox.addItem(p);
             }
             if (prevPatient != null) {
-                selectById(patientBox, prevPatient.getId(), Patient::getId);
+                selectPatientById(prevPatient.getId());
             }
 
             doctorBox.removeAllItems();
@@ -181,7 +145,7 @@ public class AppointmentsPanel extends JPanel {
                 doctorBox.addItem(d);
             }
             if (prevDoctor != null) {
-                selectById(doctorBox, prevDoctor.getId(), Doctor::getId);
+                selectDoctorById(prevDoctor.getId());
             }
         } finally {
             refreshing = false;
@@ -210,10 +174,14 @@ public class AppointmentsPanel extends JPanel {
 
     private void reloadTable() {
         ClinicRepository repo = controller.getActiveRepository();
-        Map<Long, Patient> patientMap = PatientDatabaseManager.getInstance().getAllPatients().stream()
-                .collect(Collectors.toMap(Patient::getId, p -> p, (a, b) -> a));
-        Map<Long, Doctor> doctorMap = repo.findAllDoctors().stream()
-                .collect(Collectors.toMap(Doctor::getId, d -> d, (a, b) -> a));
+        Map<Long, Patient> patientMap = new HashMap<>();
+        for (Patient p : PatientDatabaseManager.getInstance().getAllPatients()) {
+            patientMap.put(p.getId(), p);
+        }
+        Map<Long, Doctor> doctorMap = new HashMap<>();
+        for (Doctor d : repo.findAllDoctors()) {
+            doctorMap.put(d.getId(), d);
+        }
 
         String filter = String.valueOf(statusFilterBox.getSelectedItem());
         List<Appointment> appointments = AppointmentSchedulingSystem.getInstance().getAllAppointments();
@@ -342,13 +310,21 @@ public class AppointmentsPanel extends JPanel {
         }
     }
 
-    private <T> void selectById(JComboBox<T> box, Long id, java.util.function.Function<T, Long> idExtractor) {
-        for (int i = 0; i < box.getItemCount(); i++) {
-            if (idExtractor.apply(box.getItemAt(i)).equals(id)) {
-                box.setSelectedIndex(i);
+    private void selectPatientById(Long id) {
+        for (int i = 0; i < patientBox.getItemCount(); i++) {
+            if (patientBox.getItemAt(i).getId().equals(id)) {
+                patientBox.setSelectedIndex(i);
+                return;
+            }
+        }
+    }
+
+    private void selectDoctorById(Long id) {
+        for (int i = 0; i < doctorBox.getItemCount(); i++) {
+            if (doctorBox.getItemAt(i).getId().equals(id)) {
+                doctorBox.setSelectedIndex(i);
                 return;
             }
         }
     }
 }
-

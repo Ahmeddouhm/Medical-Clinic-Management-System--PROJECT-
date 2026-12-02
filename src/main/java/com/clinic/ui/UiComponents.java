@@ -18,9 +18,7 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Font;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
-import java.awt.Insets;
+import java.awt.GridLayout;
 
 /**
  * Shared modern Swing + FlatLaf UI builders and styling helpers.
@@ -151,21 +149,13 @@ public final class UiComponents {
     }
 
     /**
-     * Builds a two-column form grid from {@code {label, component}} pairs.
+     * Builds a simple two-column form grid from {@code {label, component}} pairs.
      */
     public static JPanel buildFormGrid(Object[][] rows) {
-        JPanel panel = new JPanel(new GridBagLayout());
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(4, 5, 4, 5);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
+        JPanel panel = new JPanel(new GridLayout(rows.length, 2, 10, 8));
         for (int i = 0; i < rows.length; i++) {
-            gbc.gridx = 0;
-            gbc.gridy = i;
-            gbc.weightx = 0;
-            panel.add(new JLabel((String) rows[i][0]), gbc);
-            gbc.gridx = 1;
-            gbc.weightx = 1.0;
-            panel.add((Component) rows[i][1], gbc);
+            panel.add(new JLabel((String) rows[i][0]));
+            panel.add((Component) rows[i][1]);
         }
         return panel;
     }

@@ -8,7 +8,6 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * Abstract base class representing a clinic doctor instantiated by {@link com.clinic.factory.DoctorFactory}.
@@ -74,17 +73,29 @@ public abstract class Doctor {
     }
 
     public String formatWorkingDays() {
-        return workingDays.stream()
-                .sorted()
-                .map(d -> d.name().substring(0, 3))
-                .collect(Collectors.joining(", "));
+        StringBuilder sb = new StringBuilder();
+        for (DayOfWeek day : DayOfWeek.values()) {
+            if (workingDays.contains(day)) {
+                if (sb.length() > 0) {
+                    sb.append(", ");
+                }
+                sb.append(day.name().substring(0, 3));
+            }
+        }
+        return sb.toString();
     }
 
     public String serializeWorkingDays() {
-        return workingDays.stream()
-                .sorted()
-                .map(DayOfWeek::name)
-                .collect(Collectors.joining(","));
+        StringBuilder sb = new StringBuilder();
+        for (DayOfWeek day : DayOfWeek.values()) {
+            if (workingDays.contains(day)) {
+                if (sb.length() > 0) {
+                    sb.append(',');
+                }
+                sb.append(day.name());
+            }
+        }
+        return sb.toString();
     }
 
     public static Set<DayOfWeek> parseWorkingDays(String serialized) {

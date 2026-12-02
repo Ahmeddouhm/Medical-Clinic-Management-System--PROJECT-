@@ -29,7 +29,6 @@ import java.time.LocalTime;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * Doctors & Schedule management panel powered by {@link DoctorFactory} and {@link AppointmentSchedulingSystem}.
@@ -111,9 +110,12 @@ public class DoctorsPanel extends JPanel {
 
     public void refresh() {
         Object selected = filterBox.getSelectedItem();
-        List<Doctor> doctors = (selected instanceof DoctorSpecialization spec)
-                ? controller.getActiveRepository().findDoctorsBySpecialization(spec)
-                : controller.getActiveRepository().findAllDoctors();
+        List<Doctor> doctors;
+        if (selected instanceof DoctorSpecialization) {
+            doctors = controller.getActiveRepository().findDoctorsBySpecialization((DoctorSpecialization) selected);
+        } else {
+            doctors = controller.getActiveRepository().findAllDoctors();
+        }
 
         tableModel.setRowCount(0);
         for (Doctor d : doctors) {
@@ -157,9 +159,15 @@ public class DoctorsPanel extends JPanel {
                 sb.append("Available Slots on ").append(date).append(" (").append(date.getDayOfWeek())
                         .append("): None (non-working day or fully booked).");
             } else {
-                String formatted = slots.stream().map(LocalTime::toString).collect(Collectors.joining("  |  "));
+                StringBuilder slotsText = new StringBuilder();
+                for (int i = 0; i < slots.size(); i++) {
+                    if (i > 0) {
+                        slotsText.append("  |  ");
+                    }
+                    slotsText.append(slots.get(i));
+                }
                 sb.append("Available Slots on ").append(date).append(" (").append(date.getDayOfWeek())
-                        .append(") [").append(slots.size()).append(" free]:\n").append(formatted);
+                        .append(") [").append(slots.size()).append(" free]:\n").append(slotsText);
             }
         } catch (Exception ex) {
             sb.append("Enter a valid date (YYYY-MM-DD) to inspect available slots.");

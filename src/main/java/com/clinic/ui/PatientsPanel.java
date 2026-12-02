@@ -112,9 +112,12 @@ public class PatientsPanel extends JPanel {
         if (id == null) {
             return;
         }
-        PatientDatabaseManager.getInstance().getPatientById(id)
-                .ifPresentOrElse(this::openPatientDialog,
-                        () -> UiComponents.showError(this, "Patient no longer exists."));
+        Patient found = PatientDatabaseManager.getInstance().getPatientById(id).orElse(null);
+        if (found != null) {
+            openPatientDialog(found);
+        } else {
+            UiComponents.showError(this, "Patient no longer exists.");
+        }
     }
 
     private void onDeleteSelected() {

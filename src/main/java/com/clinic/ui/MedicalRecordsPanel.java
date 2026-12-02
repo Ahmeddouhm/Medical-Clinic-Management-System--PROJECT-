@@ -31,9 +31,9 @@ import java.awt.Font;
 import java.awt.Frame;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
  * Medical records panel powered by {@link MedicalRecordFactory} for creating and viewing
@@ -124,7 +124,7 @@ public class MedicalRecordsPanel extends JPanel {
         refreshing = true;
         try {
             Object prevPatient = patientFilterBox.getSelectedItem();
-            Long prevId = (prevPatient instanceof Patient p) ? p.getId() : null;
+            Long prevId = (prevPatient instanceof Patient) ? ((Patient) prevPatient).getId() : null;
 
             patientFilterBox.removeAllItems();
             patientFilterBox.addItem("All Patients");
@@ -151,17 +151,29 @@ public class MedicalRecordsPanel extends JPanel {
         Object selectedPatient = patientFilterBox.getSelectedItem();
         Object selectedType = typeFilterBox.getSelectedItem();
 
-        List<MedicalRecord> records = (selectedPatient instanceof Patient p)
-                ? repo.findMedicalRecordsByPatient(p.getId())
-                : repo.findAllMedicalRecords();
+        List<MedicalRecord> records;
+        if (selectedPatient instanceof Patient) {
+            records = repo.findMedicalRecordsByPatient(((Patient) selectedPatient).getId());
+        } else {
+            records = repo.findAllMedicalRecords();
+        }
 
-        if (selectedType instanceof MedicalRecordType type) {
-            records = records.stream().filter(r -> r.getRecordType() == type).toList();
+        if (selectedType instanceof MedicalRecordType) {
+            MedicalRecordType targetType = (MedicalRecordType) selectedType;
+            List<MedicalRecord> filtered = new ArrayList<>();
+            for (MedicalRecord r : records) {
+                if (r.getRecordType() == targetType) {
+                    filtered.add(r);
+                }
+            }
+            records = filtered;
         }
         displayedRecords = records;
 
-        Map<Long, String> patientNames = PatientDatabaseManager.getInstance().getAllPatients().stream()
-                .collect(Collectors.toMap(Patient::getId, Patient::getFullName, (a, b) -> a));
+        Map<Long, String> patientNames = new HashMap<>();
+        for (Patient p : PatientDatabaseManager.getInstance().getAllPatients()) {
+            patientNames.put(p.getId(), p.getFullName());
+        }
 
         tableModel.setRowCount(0);
         for (MedicalRecord r : displayedRecords) {

@@ -91,7 +91,13 @@ public final class AppointmentSchedulingSystem {
                 bookedSlots.add(appt.getTimeSlot());
             }
         }
-        return allSlots.stream().filter(slot -> !bookedSlots.contains(slot)).toList();
+        List<LocalTime> freeSlots = new ArrayList<>();
+        for (LocalTime slot : allSlots) {
+            if (!bookedSlots.contains(slot)) {
+                freeSlots.add(slot);
+            }
+        }
+        return freeSlots;
     }
 
     /** Verifies patient, doctor, schedule, and free slot before booking atomically. */

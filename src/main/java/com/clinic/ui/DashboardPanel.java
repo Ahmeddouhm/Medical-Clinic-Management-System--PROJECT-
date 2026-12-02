@@ -16,20 +16,20 @@ import javax.swing.JTable;
 import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
-import java.util.stream.Collectors;
 
 /**
- * Clinic overview dashboard showing KPI metrics, quick actions, and recent activity.
+ * Clinic overview dashboard showing summary counts, quick navigation, and recent items.
  */
 public class DashboardPanel extends JPanel {
 
     private final ClinicAppController controller;
-    private final Consumer<String> navigator;
+    private final ClinicMainFrame mainFrame;
 
     private final JLabel patientsCountLabel = new JLabel("0");
     private final JLabel doctorsCountLabel = new JLabel("0");
@@ -43,9 +43,9 @@ public class DashboardPanel extends JPanel {
             "Date", "Type", "Patient", "Title", "Highlight"
     );
 
-    public DashboardPanel(ClinicAppController controller, Consumer<String> navigator) {
+    public DashboardPanel(ClinicAppController controller, ClinicMainFrame mainFrame) {
         this.controller = controller;
-        this.navigator = navigator;
+        this.mainFrame = mainFrame;
         setLayout(new BorderLayout(16, 16));
         setBorder(new EmptyBorder(16, 16, 16, 16));
         buildUi();
@@ -57,7 +57,7 @@ public class DashboardPanel extends JPanel {
         kpiGrid.add(UiComponents.createKpiCard("Registered Patients", patientsCountLabel, UiComponents.ACCENT_TEAL));
         kpiGrid.add(UiComponents.createKpiCard("Doctors on Staff", doctorsCountLabel, UiComponents.ACCENT_BLUE));
         kpiGrid.add(UiComponents.createKpiCard("Active Appointments", scheduledCountLabel, UiComponents.ACCENT_AMBER));
-        kpiGrid.add(UiComponents.createKpiCard("Medical Records", recordsCountLabel, new java.awt.Color(124, 58, 237)));
+        kpiGrid.add(UiComponents.createKpiCard("Medical Records", recordsCountLabel, new Color(124, 58, 237)));
 
         JPanel quickActions = UiComponents.createCardPanel(12);
         JPanel actionButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
@@ -68,10 +68,10 @@ public class DashboardPanel extends JPanel {
         JButton bookAppointmentBtn = UiComponents.primaryButton("Book Appointment");
         JButton addRecordBtn = UiComponents.secondaryButton("Medical Records");
 
-        managePatientsBtn.addActionListener(e -> navigator.accept(ClinicMainFrame.NAV_PATIENTS));
-        manageDoctorsBtn.addActionListener(e -> navigator.accept(ClinicMainFrame.NAV_DOCTORS));
-        bookAppointmentBtn.addActionListener(e -> navigator.accept(ClinicMainFrame.NAV_APPOINTMENTS));
-        addRecordBtn.addActionListener(e -> navigator.accept(ClinicMainFrame.NAV_RECORDS));
+        managePatientsBtn.addActionListener(e -> mainFrame.navigateTo(ClinicMainFrame.NAV_PATIENTS));
+        manageDoctorsBtn.addActionListener(e -> mainFrame.navigateTo(ClinicMainFrame.NAV_DOCTORS));
+        bookAppointmentBtn.addActionListener(e -> mainFrame.navigateTo(ClinicMainFrame.NAV_APPOINTMENTS));
+        addRecordBtn.addActionListener(e -> mainFrame.navigateTo(ClinicMainFrame.NAV_RECORDS));
 
         actionButtons.add(managePatientsBtn);
         actionButtons.add(bookAppointmentBtn);
@@ -110,38 +110,52 @@ public class DashboardPanel extends JPanel {
         List<Appointment> appointments = AppointmentSchedulingSystem.getInstance().getAllAppointments();
         List<MedicalRecord> records = repo.findAllMedicalRecords();
 
-        long activeAppointments = appointments.stream()
-                .filter(a -> a.getStatus() == AppointmentStatus.SCHEDULED)
-                .count();
+        long activeAppointments = 0;
+        for (Appointment a : appointments) {
+            if (a.getStatus() == AppointmentStatus.SCHEDULED) {
+                activeAppointments++;
+            }
+        }
 
         patientsCountLabel.setText(String.valueOf(patients.size()));
         doctorsCountLabel.setText(String.valueOf(doctors.size()));
         scheduledCountLabel.setText(String.valueOf(activeAppointments));
         recordsCountLabel.setText(String.valueOf(records.size()));
 
-        Map<Long, String> patientNames = patients.stream()
-                .collect(Collectors.toMap(Patient::getId, Patient::getFullName, (a, b) -> a));
-        Map<Long, String> doctorNames = doctors.stream()
-                .collect(Collectors.toMap(Doctor::getId, Doctor::getFullName, (a, b) -> a));
+        Map<Long, String> patientNames = new HashMap<>();
+        for (Patient p : patients) {
+            patientNames.put(p.getId(), p.getFullName());
+        }
+        Map<Long, String> doctorNames = new HashMap<>();
+        for (Doctor d : doctors) {
+            doctorNames.put(d.getId(), d.getFullName());
+        }
 
         upcomingModel.setRowCount(0);
-        appointments.stream().limit(12).forEach(a -> upcomingModel.addRow(new Object[]{
-                a.getAppointmentDate(),
-                a.getTimeSlot(),
-                patientNames.getOrDefault(a.getPatientId(), "#" + a.getPatientId()),
-                doctorNames.getOrDefault(a.getDoctorId(), "#" + a.getDoctorId()),
-                a.getStatus().getDisplayName(),
-                a.getReason()
-        }));
+        int maxAppts = Math.min(12, appointments.size());
+        for (int i = 0; i < maxAppts; i++) {
+            Appointment a = appointments.get(i);
+            upcomingModel.addRow(new Object[]{
+                    a.getAppointmentDate(),
+                    a.getTimeSlot(),
+                    patientNames.getOrDefault(a.getPatientId(), "#" + a.getPatientId()),
+                    doctorNames.getOrDefault(a.getDoctorId(), "#" + a.getDoctorId()),
+                    a.getStatus().getDisplayName(),
+                    a.getReason()
+            });
+        }
 
         recentRecordsModel.setRowCount(0);
-        records.stream().limit(12).forEach(r -> recentRecordsModel.addRow(new Object[]{
-                r.getRecordDate(),
-                r.getRecordType().getDisplayName(),
-                patientNames.getOrDefault(r.getPatientId(), "#" + r.getPatientId()),
-                r.getTitle(),
-                r.getHighlightLine()
-        }));
+        int maxRecords = Math.min(12, records.size());
+        for (int i = 0; i < maxRecords; i++) {
+            MedicalRecord r = records.get(i);
+            recentRecordsModel.addRow(new Object[]{
+                    r.getRecordDate(),
+                    r.getRecordType().getDisplayName(),
+                    patientNames.getOrDefault(r.getPatientId(), "#" + r.getPatientId()),
+                    r.getTitle(),
+                    r.getHighlightLine()
+            });
+        }
     }
 }
-

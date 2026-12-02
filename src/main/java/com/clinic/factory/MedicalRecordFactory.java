@@ -21,24 +21,29 @@ public final class MedicalRecordFactory {
         if (req.getRecordType() == null) {
             throw new IllegalArgumentException("Medical record type is required.");
         }
-        return switch (req.getRecordType()) {
-            case PATIENT_HISTORY -> new PatientHistoryRecord(
-                    req.getId(), req.getPatientId(), req.getDoctorId(),
-                    req.getTitle(), req.getRecordDate(), req.getSummary(),
-                    req.getDiagnosis(), req.getPastConditions(), req.getFamilyHistory()
-            );
-            case PRESCRIPTION -> new PrescriptionRecord(
-                    req.getId(), req.getPatientId(), req.getDoctorId(),
-                    req.getTitle(), req.getRecordDate(), req.getSummary(),
-                    req.getMedicationName(), req.getDosage(), req.getFrequency(),
-                    req.getDurationDays(), req.getInstructions()
-            );
-            case LAB_RESULT -> new LabResultRecord(
-                    req.getId(), req.getPatientId(), req.getDoctorId(),
-                    req.getTitle(), req.getRecordDate(), req.getSummary(),
-                    req.getTestName(), req.getTestValue(), req.getUnit(),
-                    req.getReferenceRange(), req.isAbnormal()
-            );
-        };
+        switch (req.getRecordType()) {
+            case PATIENT_HISTORY:
+                return new PatientHistoryRecord(
+                        req.getId(), req.getPatientId(), req.getDoctorId(),
+                        req.getTitle(), req.getRecordDate(), req.getSummary(),
+                        req.getDiagnosis(), req.getPastConditions(), req.getFamilyHistory()
+                );
+            case PRESCRIPTION:
+                return new PrescriptionRecord(
+                        req.getId(), req.getPatientId(), req.getDoctorId(),
+                        req.getTitle(), req.getRecordDate(), req.getSummary(),
+                        req.getMedicationName(), req.getDosage(), req.getFrequency(),
+                        req.getDurationDays(), req.getInstructions()
+                );
+            case LAB_RESULT:
+                return new LabResultRecord(
+                        req.getId(), req.getPatientId(), req.getDoctorId(),
+                        req.getTitle(), req.getRecordDate(), req.getSummary(),
+                        req.getTestName(), req.getTestValue(), req.getUnit(),
+                        req.getReferenceRange(), req.isAbnormal()
+                );
+            default:
+                throw new IllegalArgumentException("Unsupported record type: " + req.getRecordType());
+        }
     }
 }

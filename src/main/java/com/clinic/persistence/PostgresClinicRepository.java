@@ -16,6 +16,7 @@ import com.clinic.model.PrescriptionRecord;
 
 import java.sql.Connection;
 import java.sql.Date;
+import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -29,47 +30,67 @@ import java.util.Optional;
 
 /**
  * PostgreSQL JDBC implementation of {@link ClinicRepository}.
- * Hydrates {@link Doctor} and {@link MedicalRecord} rows via {@link DoctorFactory} and {@link MedicalRecordFactory}.
+ * Uses standard JDBC Connection, PreparedStatement, and ResultSet.
  */
 public class PostgresClinicRepository implements ClinicRepository {
 
-    private static final String UNIQUE_VIOLATION = "23505";
-    private static final String FK_VIOLATION = "23503";
+    private final String connectionUrl;
 
-    private static final String SELECT_PATIENT =
-            "SELECT id, full_name, date_of_birth, gender, phone, email, address, blood_type, allergies FROM patients ";
-    private static final String SELECT_DOCTOR =
-            "SELECT id, full_name, specialization, license_number, phone, consultation_fee, working_days, start_hour, end_hour, slot_minutes FROM doctors ";
-    private static final String SELECT_APPOINTMENT =
-            "SELECT id, patient_id, doctor_id, appointment_date, time_slot, status, reason, notes FROM appointments ";
-    private static final String SELECT_RECORD =
-            "SELECT id, patient_id, doctor_id, record_type, title, record_date, summary, "
-                    + "diagnosis, past_conditions, family_history, medication_name, dosage, frequency, duration_days, instructions, "
-                    + "test_name, test_value, unit, reference_range, is_abnormal FROM medical_records ";
+    public PostgresClinicRepository() {
+        this.connectionUrl = DatabaseConnection.CONNECTION_STRING;
+    }
 
-    private final DatabaseConnectionManager connectionManager;
+    public PostgresClinicRepository(String connectionUrl) {
+        this.connectionUrl = connectionUrl;
+    }
 
-    public PostgresClinicRepository(DatabaseConnectionManager connectionManager) {
-        this.connectionManager = connectionManager;
+    private Connection openConnection() throws SQLException {
+        return DriverManager.getConnection(connectionUrl);
     }
 
     @Override
     public String getStorageLabel() {
-        DatabaseConfig cfg = connectionManager.getConfig();
-        return "PostgreSQL (" + cfg.getHost() + ":" + cfg.getPort() + "/" + cfg.getDatabaseName() + ")";
+        return "PostgreSQL Connected";
     }
 
-    // --- Patients ---
+    // ==================== PATIENTS ====================
 
     @Override
     public List<Patient> findAllPatients() {
-        return queryList(SELECT_PATIENT + "ORDER BY id", ps -> {}, this::mapPatient, "fetch patients");
+        String sql = "SELECT id, full_name, date_of_birth, gender, phone, email, address, blood_type, allergies "
+                + "FROM patients ORDER BY id";
+        List<Patient> list = new ArrayList<>();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                list.add(readPatient(rs));
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not load patients: " + e.getMessage(), e);
+        }
+        return list;
     }
 
     @Override
     public Optional<Patient> findPatientById(Long id) {
-        return id == null ? Optional.empty()
-                : queryOne(SELECT_PATIENT + "WHERE id = ?", ps -> ps.setLong(1, id), this::mapPatient, "fetch patient");
+        if (id == null) {
+            return Optional.empty();
+        }
+        String sql = "SELECT id, full_name, date_of_birth, gender, phone, email, address, blood_type, allergies "
+                + "FROM patients WHERE id = ?";
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(readPatient(rs));
+                }
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not load patient: " + e.getMessage(), e);
+        }
+        return Optional.empty();
     }
 
     @Override
@@ -78,20 +99,41 @@ public class PostgresClinicRepository implements ClinicRepository {
             return findAllPatients();
         }
         String pattern = "%" + query.trim() + "%";
-        return queryList(
-                SELECT_PATIENT + "WHERE full_name ILIKE ? OR phone ILIKE ? OR COALESCE(email, '') ILIKE ? ORDER BY id",
-                ps -> { ps.setString(1, pattern); ps.setString(2, pattern); ps.setString(3, pattern); },
-                this::mapPatient,
-                "search patients"
-        );
+        String sql = "SELECT id, full_name, date_of_birth, gender, phone, email, address, blood_type, allergies "
+                + "FROM patients WHERE full_name ILIKE ? OR phone ILIKE ? OR COALESCE(email, '') ILIKE ? ORDER BY id";
+        List<Patient> list = new ArrayList<>();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, pattern);
+            ps.setString(2, pattern);
+            ps.setString(3, pattern);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(readPatient(rs));
+                }
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not search patients: " + e.getMessage(), e);
+        }
+        return list;
     }
 
     @Override
     public Patient savePatient(Patient patient) {
         String sql = "INSERT INTO patients (full_name, date_of_birth, gender, phone, email, address, blood_type, allergies) "
                 + "VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id";
-        patient.setId(insertReturningId(sql, ps -> bindPatientParams(ps, patient), "save patient"));
-        return patient;
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            setPatientParameters(ps, patient);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    patient.setId(rs.getLong(1));
+                }
+            }
+            return patient;
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not save patient: " + e.getMessage(), e);
+        }
     }
 
     @Override
@@ -101,29 +143,73 @@ public class PostgresClinicRepository implements ClinicRepository {
         }
         String sql = "UPDATE patients SET full_name = ?, date_of_birth = ?, gender = ?, phone = ?, "
                 + "email = ?, address = ?, blood_type = ?, allergies = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?";
-        int rows = executeUpdate(sql, ps -> { bindPatientParams(ps, patient); ps.setLong(9, patient.getId()); }, "update patient");
-        if (rows == 0) {
-            throw new IllegalArgumentException("Patient not found with ID: " + patient.getId());
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            setPatientParameters(ps, patient);
+            ps.setLong(9, patient.getId());
+            int updated = ps.executeUpdate();
+            if (updated == 0) {
+                throw new IllegalArgumentException("Patient not found with ID: " + patient.getId());
+            }
+            return patient;
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not update patient: " + e.getMessage(), e);
         }
-        return patient;
     }
 
     @Override
     public void deletePatient(Long id) {
-        deleteById("patients", id, "Patient");
+        if (id == null) {
+            throw new IllegalArgumentException("Patient ID is required for deletion.");
+        }
+        String sql = "DELETE FROM patients WHERE id = ?";
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not delete patient: " + e.getMessage(), e);
+        }
     }
 
-    // --- Doctors ---
+    // ==================== DOCTORS ====================
 
     @Override
     public List<Doctor> findAllDoctors() {
-        return queryList(SELECT_DOCTOR + "ORDER BY id", ps -> {}, this::mapDoctor, "fetch doctors");
+        String sql = "SELECT id, full_name, specialization, license_number, phone, consultation_fee, "
+                + "working_days, start_hour, end_hour, slot_minutes FROM doctors ORDER BY id";
+        List<Doctor> list = new ArrayList<>();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                list.add(readDoctor(rs));
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not load doctors: " + e.getMessage(), e);
+        }
+        return list;
     }
 
     @Override
     public Optional<Doctor> findDoctorById(Long id) {
-        return id == null ? Optional.empty()
-                : queryOne(SELECT_DOCTOR + "WHERE id = ?", ps -> ps.setLong(1, id), this::mapDoctor, "fetch doctor");
+        if (id == null) {
+            return Optional.empty();
+        }
+        String sql = "SELECT id, full_name, specialization, license_number, phone, consultation_fee, "
+                + "working_days, start_hour, end_hour, slot_minutes FROM doctors WHERE id = ?";
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(readDoctor(rs));
+                }
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not load doctor: " + e.getMessage(), e);
+        }
+        return Optional.empty();
     }
 
     @Override
@@ -131,23 +217,41 @@ public class PostgresClinicRepository implements ClinicRepository {
         if (specialization == null) {
             return findAllDoctors();
         }
-        return queryList(
-                SELECT_DOCTOR + "WHERE specialization = ? ORDER BY id",
-                ps -> ps.setString(1, specialization.name()),
-                this::mapDoctor,
-                "filter doctors"
-        );
+        String sql = "SELECT id, full_name, specialization, license_number, phone, consultation_fee, "
+                + "working_days, start_hour, end_hour, slot_minutes FROM doctors WHERE specialization = ? ORDER BY id";
+        List<Doctor> list = new ArrayList<>();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, specialization.name());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(readDoctor(rs));
+                }
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not filter doctors: " + e.getMessage(), e);
+        }
+        return list;
     }
 
     @Override
     public Doctor saveDoctor(Doctor doctor) {
         String sql = "INSERT INTO doctors (full_name, specialization, license_number, phone, consultation_fee, "
                 + "working_days, start_hour, end_hour, slot_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id";
-        try {
-            doctor.setId(insertReturningId(sql, ps -> bindDoctorParams(ps, doctor), "save doctor"));
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            setDoctorParameters(ps, doctor);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    doctor.setId(rs.getLong(1));
+                }
+            }
             return doctor;
-        } catch (IllegalStateException ex) {
-            throw translateDoctorDuplicate(ex, doctor);
+        } catch (SQLException e) {
+            if ("23505".equals(e.getSQLState())) {
+                throw new IllegalArgumentException("A doctor with license number '" + doctor.getLicenseNumber() + "' already exists.");
+            }
+            throw new RuntimeException("Could not save doctor: " + e.getMessage(), e);
         }
     }
 
@@ -158,43 +262,96 @@ public class PostgresClinicRepository implements ClinicRepository {
         }
         String sql = "UPDATE doctors SET full_name = ?, specialization = ?, license_number = ?, phone = ?, "
                 + "consultation_fee = ?, working_days = ?, start_hour = ?, end_hour = ?, slot_minutes = ? WHERE id = ?";
-        try {
-            int rows = executeUpdate(sql, ps -> { bindDoctorParams(ps, doctor); ps.setLong(10, doctor.getId()); }, "update doctor");
-            if (rows == 0) {
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            setDoctorParameters(ps, doctor);
+            ps.setLong(10, doctor.getId());
+            int updated = ps.executeUpdate();
+            if (updated == 0) {
                 throw new IllegalArgumentException("Doctor not found with ID: " + doctor.getId());
             }
             return doctor;
-        } catch (IllegalStateException ex) {
-            throw translateDoctorDuplicate(ex, doctor);
+        } catch (SQLException e) {
+            if ("23505".equals(e.getSQLState())) {
+                throw new IllegalArgumentException("A doctor with license number '" + doctor.getLicenseNumber() + "' already exists.");
+            }
+            throw new RuntimeException("Could not update doctor: " + e.getMessage(), e);
         }
     }
 
     @Override
     public void deleteDoctor(Long id) {
-        deleteById("doctors", id, "Doctor");
+        if (id == null) {
+            throw new IllegalArgumentException("Doctor ID is required for deletion.");
+        }
+        String sql = "DELETE FROM doctors WHERE id = ?";
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not delete doctor: " + e.getMessage(), e);
+        }
     }
 
-    // --- Appointments ---
+    // ==================== APPOINTMENTS ====================
 
     @Override
     public List<Appointment> findAllAppointments() {
-        return queryList(SELECT_APPOINTMENT + "ORDER BY appointment_date, time_slot", ps -> {}, this::mapAppointment, "fetch appointments");
+        String sql = "SELECT id, patient_id, doctor_id, appointment_date, time_slot, status, reason, notes "
+                + "FROM appointments ORDER BY appointment_date, time_slot";
+        List<Appointment> list = new ArrayList<>();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                list.add(readAppointment(rs));
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not load appointments: " + e.getMessage(), e);
+        }
+        return list;
     }
 
     @Override
     public Optional<Appointment> findAppointmentById(Long id) {
-        return id == null ? Optional.empty()
-                : queryOne(SELECT_APPOINTMENT + "WHERE id = ?", ps -> ps.setLong(1, id), this::mapAppointment, "fetch appointment");
+        if (id == null) {
+            return Optional.empty();
+        }
+        String sql = "SELECT id, patient_id, doctor_id, appointment_date, time_slot, status, reason, notes "
+                + "FROM appointments WHERE id = ?";
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(readAppointment(rs));
+                }
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not load appointment: " + e.getMessage(), e);
+        }
+        return Optional.empty();
     }
 
     @Override
     public List<Appointment> findAppointmentsByDoctorAndDate(Long doctorId, LocalDate date) {
-        return queryList(
-                SELECT_APPOINTMENT + "WHERE doctor_id = ? AND appointment_date = ? ORDER BY time_slot",
-                ps -> { ps.setLong(1, doctorId); ps.setDate(2, Date.valueOf(date)); },
-                this::mapAppointment,
-                "fetch doctor appointments"
-        );
+        String sql = "SELECT id, patient_id, doctor_id, appointment_date, time_slot, status, reason, notes "
+                + "FROM appointments WHERE doctor_id = ? AND appointment_date = ? ORDER BY time_slot";
+        List<Appointment> list = new ArrayList<>();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, doctorId);
+            ps.setDate(2, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(readAppointment(rs));
+                }
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not load doctor appointments: " + e.getMessage(), e);
+        }
+        return list;
     }
 
     @Override
@@ -203,54 +360,45 @@ public class PostgresClinicRepository implements ClinicRepository {
         String insertSql = "INSERT INTO appointments (patient_id, doctor_id, appointment_date, time_slot, status, reason, notes) "
                 + "VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id";
 
-        try (Connection conn = connectionManager.openConnection()) {
-            conn.setAutoCommit(false);
-            try {
-                try (PreparedStatement check = conn.prepareStatement(checkSql)) {
-                    check.setLong(1, appointment.getDoctorId());
-                    check.setDate(2, Date.valueOf(appointment.getAppointmentDate()));
-                    check.setTime(3, Time.valueOf(appointment.getTimeSlot()));
-                    try (ResultSet rs = check.executeQuery()) {
-                        if (rs.next()) {
-                            throw new IllegalStateException("Slot " + appointment.getTimeSlot()
-                                    + " on " + appointment.getAppointmentDate() + " is already booked.");
-                        }
+        try (Connection conn = openConnection()) {
+            // Check if slot is already taken
+            try (PreparedStatement check = conn.prepareStatement(checkSql)) {
+                check.setLong(1, appointment.getDoctorId());
+                check.setDate(2, Date.valueOf(appointment.getAppointmentDate()));
+                check.setTime(3, Time.valueOf(appointment.getTimeSlot()));
+                try (ResultSet rs = check.executeQuery()) {
+                    if (rs.next()) {
+                        throw new IllegalStateException("Slot " + appointment.getTimeSlot()
+                                + " on " + appointment.getAppointmentDate() + " is already booked.");
                     }
                 }
-                try (PreparedStatement insert = conn.prepareStatement(insertSql)) {
-                    insert.setLong(1, appointment.getPatientId());
-                    insert.setLong(2, appointment.getDoctorId());
-                    insert.setDate(3, Date.valueOf(appointment.getAppointmentDate()));
-                    insert.setTime(4, Time.valueOf(appointment.getTimeSlot()));
-                    insert.setString(5, appointment.getStatus().name());
-                    insert.setString(6, appointment.getReason());
-                    insert.setString(7, appointment.getNotes());
-                    try (ResultSet rs = insert.executeQuery()) {
-                        if (rs.next()) {
-                            appointment.setId(rs.getLong(1));
-                        }
-                    }
-                }
-                conn.commit();
-                return appointment;
-            } catch (SQLException ex) {
-                safeRollback(conn, ex);
-                if (UNIQUE_VIOLATION.equals(ex.getSQLState())) {
-                    throw new IllegalStateException("Slot " + appointment.getTimeSlot()
-                            + " on " + appointment.getAppointmentDate() + " is already booked.");
-                }
-                if (FK_VIOLATION.equals(ex.getSQLState())) {
-                    throw new IllegalArgumentException("Referenced patient or doctor does not exist.");
-                }
-                throw ex;
-            } catch (RuntimeException ex) {
-                safeRollback(conn, ex);
-                throw ex;
-            } finally {
-                try { conn.setAutoCommit(true); } catch (SQLException ignored) { }
             }
-        } catch (SQLException ex) {
-            throw new IllegalStateException("Failed to book appointment: " + ex.getMessage(), ex);
+
+            // Insert new appointment
+            try (PreparedStatement insert = conn.prepareStatement(insertSql)) {
+                insert.setLong(1, appointment.getPatientId());
+                insert.setLong(2, appointment.getDoctorId());
+                insert.setDate(3, Date.valueOf(appointment.getAppointmentDate()));
+                insert.setTime(4, Time.valueOf(appointment.getTimeSlot()));
+                insert.setString(5, appointment.getStatus().name());
+                insert.setString(6, appointment.getReason());
+                insert.setString(7, appointment.getNotes());
+                try (ResultSet rs = insert.executeQuery()) {
+                    if (rs.next()) {
+                        appointment.setId(rs.getLong(1));
+                    }
+                }
+            }
+            return appointment;
+        } catch (SQLException e) {
+            if ("23505".equals(e.getSQLState())) {
+                throw new IllegalStateException("Slot " + appointment.getTimeSlot()
+                        + " on " + appointment.getAppointmentDate() + " is already booked.");
+            }
+            if ("23503".equals(e.getSQLState())) {
+                throw new IllegalArgumentException("Referenced patient or doctor does not exist.");
+            }
+            throw new RuntimeException("Could not book appointment: " + e.getMessage(), e);
         }
     }
 
@@ -259,24 +407,24 @@ public class PostgresClinicRepository implements ClinicRepository {
         String sql = notes == null
                 ? "UPDATE appointments SET status = ? WHERE id = ?"
                 : "UPDATE appointments SET status = ?, notes = ? WHERE id = ?";
-        try {
-            int rows = executeUpdate(sql, ps -> {
-                ps.setString(1, status.name());
-                if (notes == null) {
-                    ps.setLong(2, appointmentId);
-                } else {
-                    ps.setString(2, notes);
-                    ps.setLong(3, appointmentId);
-                }
-            }, "update appointment status");
-            if (rows == 0) {
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, status.name());
+            if (notes == null) {
+                ps.setLong(2, appointmentId);
+            } else {
+                ps.setString(2, notes);
+                ps.setLong(3, appointmentId);
+            }
+            int updated = ps.executeUpdate();
+            if (updated == 0) {
                 throw new IllegalArgumentException("Appointment not found with ID: " + appointmentId);
             }
-        } catch (IllegalStateException ex) {
-            if (ex.getCause() instanceof SQLException sqlEx && UNIQUE_VIOLATION.equals(sqlEx.getSQLState())) {
+        } catch (SQLException e) {
+            if ("23505".equals(e.getSQLState())) {
                 throw new IllegalStateException("Cannot reactivate appointment because the slot is already booked.");
             }
-            throw ex;
+            throw new RuntimeException("Could not update appointment: " + e.getMessage(), e);
         }
     }
 
@@ -284,32 +432,65 @@ public class PostgresClinicRepository implements ClinicRepository {
     public Appointment rescheduleAppointment(Long appointmentId, LocalDate newDate, LocalTime newTimeSlot) {
         String sql = "UPDATE appointments SET appointment_date = ?, time_slot = ?, status = 'SCHEDULED' "
                 + "WHERE id = ? RETURNING id, patient_id, doctor_id, appointment_date, time_slot, status, reason, notes";
-        try {
-            return queryOne(sql, ps -> {
-                ps.setDate(1, Date.valueOf(newDate));
-                ps.setTime(2, Time.valueOf(newTimeSlot));
-                ps.setLong(3, appointmentId);
-            }, this::mapAppointment, "reschedule appointment")
-                    .orElseThrow(() -> new IllegalArgumentException("Appointment not found with ID: " + appointmentId));
-        } catch (IllegalStateException ex) {
-            if (ex.getCause() instanceof SQLException sqlEx && UNIQUE_VIOLATION.equals(sqlEx.getSQLState())) {
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setDate(1, Date.valueOf(newDate));
+            ps.setTime(2, Time.valueOf(newTimeSlot));
+            ps.setLong(3, appointmentId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return readAppointment(rs);
+                }
+            }
+            throw new IllegalArgumentException("Appointment not found with ID: " + appointmentId);
+        } catch (SQLException e) {
+            if ("23505".equals(e.getSQLState())) {
                 throw new IllegalStateException("Target slot " + newTimeSlot + " on " + newDate + " is already booked.");
             }
-            throw ex;
+            throw new RuntimeException("Could not reschedule appointment: " + e.getMessage(), e);
         }
     }
 
-    // --- Medical Records ---
+    // ==================== MEDICAL RECORDS ====================
 
     @Override
     public List<MedicalRecord> findAllMedicalRecords() {
-        return queryList(SELECT_RECORD + "ORDER BY record_date DESC, id DESC", ps -> {}, this::mapMedicalRecord, "fetch medical records");
+        String sql = "SELECT id, patient_id, doctor_id, record_type, title, record_date, summary, "
+                + "diagnosis, past_conditions, family_history, medication_name, dosage, frequency, duration_days, instructions, "
+                + "test_name, test_value, unit, reference_range, is_abnormal "
+                + "FROM medical_records ORDER BY record_date DESC, id DESC";
+        List<MedicalRecord> list = new ArrayList<>();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                list.add(readMedicalRecord(rs));
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not load medical records: " + e.getMessage(), e);
+        }
+        return list;
     }
 
     @Override
     public List<MedicalRecord> findMedicalRecordsByPatient(Long patientId) {
-        return queryList(SELECT_RECORD + "WHERE patient_id = ? ORDER BY record_date DESC, id DESC",
-                ps -> ps.setLong(1, patientId), this::mapMedicalRecord, "fetch patient medical records");
+        String sql = "SELECT id, patient_id, doctor_id, record_type, title, record_date, summary, "
+                + "diagnosis, past_conditions, family_history, medication_name, dosage, frequency, duration_days, instructions, "
+                + "test_name, test_value, unit, reference_range, is_abnormal "
+                + "FROM medical_records WHERE patient_id = ? ORDER BY record_date DESC, id DESC";
+        List<MedicalRecord> list = new ArrayList<>();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, patientId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(readMedicalRecord(rs));
+                }
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not load patient medical records: " + e.getMessage(), e);
+        }
+        return list;
     }
 
     @Override
@@ -318,105 +499,41 @@ public class PostgresClinicRepository implements ClinicRepository {
                 + "diagnosis, past_conditions, family_history, medication_name, dosage, frequency, duration_days, instructions, "
                 + "test_name, test_value, unit, reference_range, is_abnormal) "
                 + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id";
-        try {
-            record.setId(insertReturningId(sql, ps -> bindMedicalRecordParams(ps, record), "save medical record"));
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            setMedicalRecordParameters(ps, record);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    record.setId(rs.getLong(1));
+                }
+            }
             return record;
-        } catch (IllegalStateException ex) {
-            if (ex.getCause() instanceof SQLException sqlEx && FK_VIOLATION.equals(sqlEx.getSQLState())) {
+        } catch (SQLException e) {
+            if ("23503".equals(e.getSQLState())) {
                 throw new IllegalArgumentException("Referenced patient or doctor does not exist.");
             }
-            throw ex;
+            throw new RuntimeException("Could not save medical record: " + e.getMessage(), e);
         }
     }
 
     @Override
     public void deleteMedicalRecord(Long id) {
-        deleteById("medical_records", id, "Medical record");
-    }
-
-    // --- Shared JDBC Helpers ---
-
-    @FunctionalInterface
-    private interface ParamBinder {
-        void bind(PreparedStatement ps) throws SQLException;
-    }
-
-    @FunctionalInterface
-    private interface RowMapper<T> {
-        T map(ResultSet rs) throws SQLException;
-    }
-
-    private <T> List<T> queryList(String sql, ParamBinder binder, RowMapper<T> mapper, String action) {
-        try (Connection conn = connectionManager.openConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            binder.bind(ps);
-            try (ResultSet rs = ps.executeQuery()) {
-                List<T> list = new ArrayList<>();
-                while (rs.next()) {
-                    list.add(mapper.map(rs));
-                }
-                return list;
-            }
-        } catch (SQLException ex) {
-            throw new IllegalStateException("Failed to " + action + ": " + ex.getMessage(), ex);
-        }
-    }
-
-    private <T> Optional<T> queryOne(String sql, ParamBinder binder, RowMapper<T> mapper, String action) {
-        List<T> rows = queryList(sql, binder, mapper, action);
-        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
-    }
-
-    private long insertReturningId(String sql, ParamBinder binder, String action) {
-        try (Connection conn = connectionManager.openConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            binder.bind(ps);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getLong(1);
-                }
-                throw new SQLException("INSERT did not return generated ID.");
-            }
-        } catch (SQLException ex) {
-            throw new IllegalStateException("Failed to " + action + ": " + ex.getMessage(), ex);
-        }
-    }
-
-    private int executeUpdate(String sql, ParamBinder binder, String action) {
-        try (Connection conn = connectionManager.openConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            binder.bind(ps);
-            return ps.executeUpdate();
-        } catch (SQLException ex) {
-            throw new IllegalStateException("Failed to " + action + ": " + ex.getMessage(), ex);
-        }
-    }
-
-    private void deleteById(String table, Long id, String entityName) {
         if (id == null) {
-            throw new IllegalArgumentException(entityName + " ID is required for deletion.");
+            throw new IllegalArgumentException("Medical record ID is required for deletion.");
         }
-        executeUpdate("DELETE FROM " + table + " WHERE id = ?", ps -> ps.setLong(1, id), "delete " + entityName.toLowerCase());
-    }
-
-    private RuntimeException translateDoctorDuplicate(IllegalStateException ex, Doctor doctor) {
-        if (ex.getCause() instanceof SQLException sqlEx && UNIQUE_VIOLATION.equals(sqlEx.getSQLState())) {
-            return new IllegalArgumentException("A doctor with license number '" + doctor.getLicenseNumber() + "' already exists.");
-        }
-        return ex;
-    }
-
-    private void safeRollback(Connection conn, Exception original) {
-        try {
-            conn.rollback();
-        } catch (SQLException suppressed) {
-            original.addSuppressed(suppressed);
+        String sql = "DELETE FROM medical_records WHERE id = ?";
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not delete medical record: " + e.getMessage(), e);
         }
     }
 
-    // --- Row Mapping & Parameter Binding ---
+    // ==================== ROW MAPPING HELPERS ====================
 
-    private void bindPatientParams(PreparedStatement ps, Patient p) throws SQLException {
+    private void setPatientParameters(PreparedStatement ps, Patient p) throws SQLException {
         ps.setString(1, p.getFullName());
         ps.setDate(2, Date.valueOf(p.getDateOfBirth()));
         ps.setString(3, p.getGender());
@@ -427,7 +544,7 @@ public class PostgresClinicRepository implements ClinicRepository {
         ps.setString(8, p.getAllergies());
     }
 
-    private void bindDoctorParams(PreparedStatement ps, Doctor d) throws SQLException {
+    private void setDoctorParameters(PreparedStatement ps, Doctor d) throws SQLException {
         ps.setString(1, d.getFullName());
         ps.setString(2, d.getSpecialization().name());
         ps.setString(3, d.getLicenseNumber());
@@ -439,7 +556,7 @@ public class PostgresClinicRepository implements ClinicRepository {
         ps.setInt(9, d.getSlotMinutes());
     }
 
-    private void bindMedicalRecordParams(PreparedStatement ps, MedicalRecord record) throws SQLException {
+    private void setMedicalRecordParameters(PreparedStatement ps, MedicalRecord record) throws SQLException {
         ps.setLong(1, record.getPatientId());
         if (record.getDoctorId() == null) {
             ps.setNull(2, Types.BIGINT);
@@ -451,22 +568,26 @@ public class PostgresClinicRepository implements ClinicRepository {
         ps.setDate(5, Date.valueOf(record.getRecordDate()));
         ps.setString(6, record.getSummary());
 
+        // Default unused subtype columns to NULL
         for (int i = 7; i <= 18; i++) {
             ps.setNull(i, i == 13 ? Types.INTEGER : Types.VARCHAR);
         }
         ps.setBoolean(19, false);
 
-        if (record instanceof PatientHistoryRecord h) {
-            ps.setString(7, h.getDiagnosis());
-            ps.setString(8, h.getPastConditions());
-            ps.setString(9, h.getFamilyHistory());
-        } else if (record instanceof PrescriptionRecord rx) {
+        if (record instanceof PatientHistoryRecord) {
+            PatientHistoryRecord history = (PatientHistoryRecord) record;
+            ps.setString(7, history.getDiagnosis());
+            ps.setString(8, history.getPastConditions());
+            ps.setString(9, history.getFamilyHistory());
+        } else if (record instanceof PrescriptionRecord) {
+            PrescriptionRecord rx = (PrescriptionRecord) record;
             ps.setString(10, rx.getMedicationName());
             ps.setString(11, rx.getDosage());
             ps.setString(12, rx.getFrequency());
             ps.setInt(13, rx.getDurationDays());
             ps.setString(14, rx.getInstructions());
-        } else if (record instanceof LabResultRecord lab) {
+        } else if (record instanceof LabResultRecord) {
+            LabResultRecord lab = (LabResultRecord) record;
             ps.setString(15, lab.getTestName());
             ps.setString(16, lab.getTestValue());
             ps.setString(17, lab.getUnit());
@@ -475,57 +596,75 @@ public class PostgresClinicRepository implements ClinicRepository {
         }
     }
 
-    private Patient mapPatient(ResultSet rs) throws SQLException {
+    private Patient readPatient(ResultSet rs) throws SQLException {
         return new Patient(
-                rs.getLong("id"), rs.getString("full_name"), rs.getDate("date_of_birth").toLocalDate(),
-                rs.getString("gender"), rs.getString("phone"), rs.getString("email"),
-                rs.getString("address"), rs.getString("blood_type"), rs.getString("allergies")
+                rs.getLong("id"),
+                rs.getString("full_name"),
+                rs.getDate("date_of_birth").toLocalDate(),
+                rs.getString("gender"),
+                rs.getString("phone"),
+                rs.getString("email"),
+                rs.getString("address"),
+                rs.getString("blood_type"),
+                rs.getString("allergies")
         );
     }
 
-    private Doctor mapDoctor(ResultSet rs) throws SQLException {
+    private Doctor readDoctor(ResultSet rs) throws SQLException {
+        DoctorSpecialization spec = DoctorSpecialization.fromString(rs.getString("specialization"));
         return DoctorFactory.createDoctor(
-                DoctorSpecialization.fromString(rs.getString("specialization")),
-                rs.getLong("id"), rs.getString("full_name"), rs.getString("license_number"),
-                rs.getString("phone"), rs.getBigDecimal("consultation_fee"),
+                spec,
+                rs.getLong("id"),
+                rs.getString("full_name"),
+                rs.getString("license_number"),
+                rs.getString("phone"),
+                rs.getBigDecimal("consultation_fee"),
                 Doctor.parseWorkingDays(rs.getString("working_days")),
-                rs.getInt("start_hour"), rs.getInt("end_hour"), rs.getInt("slot_minutes")
+                rs.getInt("start_hour"),
+                rs.getInt("end_hour"),
+                rs.getInt("slot_minutes")
         );
     }
 
-    private Appointment mapAppointment(ResultSet rs) throws SQLException {
+    private Appointment readAppointment(ResultSet rs) throws SQLException {
         return new Appointment(
-                rs.getLong("id"), rs.getLong("patient_id"), rs.getLong("doctor_id"),
-                rs.getDate("appointment_date").toLocalDate(), rs.getTime("time_slot").toLocalTime(),
-                AppointmentStatus.fromString(rs.getString("status")), rs.getString("reason"), rs.getString("notes")
+                rs.getLong("id"),
+                rs.getLong("patient_id"),
+                rs.getLong("doctor_id"),
+                rs.getDate("appointment_date").toLocalDate(),
+                rs.getTime("time_slot").toLocalTime(),
+                AppointmentStatus.fromString(rs.getString("status")),
+                rs.getString("reason"),
+                rs.getString("notes")
         );
     }
 
-    private MedicalRecord mapMedicalRecord(ResultSet rs) throws SQLException {
+    private MedicalRecord readMedicalRecord(ResultSet rs) throws SQLException {
         long doctorVal = rs.getLong("doctor_id");
         Long doctorId = rs.wasNull() ? null : doctorVal;
-        return MedicalRecordFactory.createRecord(
-                MedicalRecordRequest.builder()
-                        .id(rs.getLong("id"))
-                        .patientId(rs.getLong("patient_id"))
-                        .doctorId(doctorId)
-                        .recordType(MedicalRecordType.fromString(rs.getString("record_type")))
-                        .title(rs.getString("title"))
-                        .recordDate(rs.getDate("record_date").toLocalDate())
-                        .summary(rs.getString("summary"))
-                        .diagnosis(rs.getString("diagnosis"))
-                        .pastConditions(rs.getString("past_conditions"))
-                        .familyHistory(rs.getString("family_history"))
-                        .medicationName(rs.getString("medication_name"))
-                        .dosage(rs.getString("dosage"))
-                        .frequency(rs.getString("frequency"))
-                        .durationDays(rs.getInt("duration_days"))
-                        .instructions(rs.getString("instructions"))
-                        .testName(rs.getString("test_name"))
-                        .testValue(rs.getString("test_value"))
-                        .unit(rs.getString("unit"))
-                        .referenceRange(rs.getString("reference_range"))
-                        .abnormal(rs.getBoolean("is_abnormal"))
-        );
+
+        MedicalRecordRequest request = new MedicalRecordRequest()
+                .id(rs.getLong("id"))
+                .patientId(rs.getLong("patient_id"))
+                .doctorId(doctorId)
+                .recordType(MedicalRecordType.fromString(rs.getString("record_type")))
+                .title(rs.getString("title"))
+                .recordDate(rs.getDate("record_date").toLocalDate())
+                .summary(rs.getString("summary"))
+                .diagnosis(rs.getString("diagnosis"))
+                .pastConditions(rs.getString("past_conditions"))
+                .familyHistory(rs.getString("family_history"))
+                .medicationName(rs.getString("medication_name"))
+                .dosage(rs.getString("dosage"))
+                .frequency(rs.getString("frequency"))
+                .durationDays(rs.getInt("duration_days"))
+                .instructions(rs.getString("instructions"))
+                .testName(rs.getString("test_name"))
+                .testValue(rs.getString("test_value"))
+                .unit(rs.getString("unit"))
+                .referenceRange(rs.getString("reference_range"))
+                .abnormal(rs.getBoolean("is_abnormal"));
+
+        return MedicalRecordFactory.createRecord(request);
     }
 }

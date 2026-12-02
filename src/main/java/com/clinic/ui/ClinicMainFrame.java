@@ -56,7 +56,7 @@ public class ClinicMainFrame extends JFrame {
         super("PulseCare — Medical Clinic Management System");
         this.controller = controller;
 
-        this.dashboardPanel = new DashboardPanel(controller, this::navigateTo);
+        this.dashboardPanel = new DashboardPanel(controller, this);
         this.patientsPanel = new PatientsPanel(controller);
         this.doctorsPanel = new DoctorsPanel(controller);
         this.appointmentsPanel = new AppointmentsPanel(controller);
@@ -145,11 +145,7 @@ public class ClinicMainFrame extends JFrame {
         storageBadgeLabel.setBorder(new EmptyBorder(5, 10, 5, 10));
         storageBadgeLabel.putClientProperty(FlatClientProperties.STYLE, "arc: 999");
 
-        JButton pgConfigBtn = UiComponents.primaryButton("PostgreSQL Settings");
-        pgConfigBtn.addActionListener(e -> new PostgresConfigDialog(this, controller).setVisible(true));
-
         rightStatus.add(storageBadgeLabel);
-        rightStatus.add(pgConfigBtn);
 
         header.add(headerTitleLabel, BorderLayout.WEST);
         header.add(rightStatus, BorderLayout.EAST);

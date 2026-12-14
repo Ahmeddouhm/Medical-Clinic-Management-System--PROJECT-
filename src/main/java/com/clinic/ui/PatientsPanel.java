@@ -92,6 +92,11 @@ public class PatientsPanel extends JPanel implements ClinicObserver {
         refreshWithQuery(searchField.getText());
     }
 
+    public void searchFromHeader(String query) {
+        searchField.setText(query == null ? "" : query.trim());
+        refreshWithQuery(searchField.getText());
+    }
+
     private void refreshWithQuery(String query) {
         List<Patient> list = PatientDatabaseManager.getInstance().searchPatients(query);
         tableModel.setRowCount(0);

@@ -1,11 +1,16 @@
 package com.clinic.ui;
 
+import com.clinic.adapter.ExternalLabReport;
+import com.clinic.adapter.ExternalLabReportAdapter;
+import com.clinic.decorator.ConfidentialRecordDecorator;
+import com.clinic.decorator.UrgentRecordDecorator;
 import com.clinic.factory.MedicalRecordFactory;
 import com.clinic.factory.MedicalRecordRequest;
 import com.clinic.model.Doctor;
 import com.clinic.model.MedicalRecord;
 import com.clinic.model.MedicalRecordType;
 import com.clinic.model.Patient;
+import com.clinic.observer.ClinicObserver;
 import com.clinic.persistence.ClinicRepository;
 import com.clinic.singleton.PatientDatabaseManager;
 
@@ -39,7 +44,7 @@ import java.util.Map;
  * Medical records panel powered by {@link MedicalRecordFactory} for creating and viewing
  * Patient History, Prescription, and Lab Result records.
  */
-public class MedicalRecordsPanel extends JPanel {
+public class MedicalRecordsPanel extends JPanel implements ClinicObserver {
 
     private final ClinicAppController controller;
     private final JComboBox<Object> patientFilterBox = new JComboBox<>();
@@ -50,6 +55,8 @@ public class MedicalRecordsPanel extends JPanel {
     );
     private final JTable table = UiComponents.createStyledTable(tableModel);
     private final JTextArea detailArea = new JTextArea();
+    private final JCheckBox urgentDecoratorCheck = new JCheckBox("Urgent Flag");
+    private final JCheckBox confidentialDecoratorCheck = new JCheckBox("Confidential View");
     private List<MedicalRecord> displayedRecords = new ArrayList<>();
     private boolean refreshing = false;
 
@@ -58,6 +65,12 @@ public class MedicalRecordsPanel extends JPanel {
         setLayout(new BorderLayout(12, 12));
         setBorder(new EmptyBorder(16, 16, 16, 16));
         buildUi();
+        controller.addObserver(this);
+        refresh();
+    }
+
+    @Override
+    public void onClinicDataChanged() {
         refresh();
     }
 
@@ -88,10 +101,13 @@ public class MedicalRecordsPanel extends JPanel {
 
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         right.setOpaque(false);
+        JButton importLabBtn = UiComponents.secondaryButton("Import External Lab (Adapter)");
         JButton createBtn = UiComponents.primaryButton("+ Create Medical Record (Factory)");
         JButton deleteBtn = UiComponents.dangerButton("Delete Selected");
+        importLabBtn.addActionListener(e -> openImportExternalLabDialog());
         createBtn.addActionListener(e -> openCreateRecordDialog());
         deleteBtn.addActionListener(e -> onDeleteSelected());
+        right.add(importLabBtn);
         right.add(createBtn);
         right.add(deleteBtn);
 
@@ -99,7 +115,19 @@ public class MedicalRecordsPanel extends JPanel {
         toolbar.add(right, BorderLayout.EAST);
 
         JPanel detailCard = UiComponents.createCardPanel(12);
-        detailCard.add(UiComponents.sectionTitle("Clinical Record Details"), BorderLayout.NORTH);
+        JPanel detailHeader = new JPanel(new BorderLayout());
+        detailHeader.setOpaque(false);
+        detailHeader.add(UiComponents.sectionTitle("Clinical Record Details"), BorderLayout.WEST);
+
+        JPanel decoratorToggles = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        decoratorToggles.setOpaque(false);
+        urgentDecoratorCheck.addActionListener(e -> showSelectedDetails());
+        confidentialDecoratorCheck.addActionListener(e -> showSelectedDetails());
+        decoratorToggles.add(urgentDecoratorCheck);
+        decoratorToggles.add(confidentialDecoratorCheck);
+        detailHeader.add(decoratorToggles, BorderLayout.EAST);
+
+        detailCard.add(detailHeader, BorderLayout.NORTH);
         detailArea.setEditable(false);
         detailArea.setLineWrap(true);
         detailArea.setWrapStyleWord(true);
@@ -198,7 +226,14 @@ public class MedicalRecordsPanel extends JPanel {
         }
         int modelRow = table.convertRowIndexToModel(viewRow);
         if (modelRow >= 0 && modelRow < displayedRecords.size()) {
-            detailArea.setText(displayedRecords.get(modelRow).formatDetails());
+            MedicalRecord record = displayedRecords.get(modelRow);
+            if (confidentialDecoratorCheck.isSelected()) {
+                record = new ConfidentialRecordDecorator(record);
+            }
+            if (urgentDecoratorCheck.isSelected()) {
+                record = new UrgentRecordDecorator(record);
+            }
+            detailArea.setText(record.formatDetails());
         }
     }
 
@@ -211,7 +246,7 @@ public class MedicalRecordsPanel extends JPanel {
         if (confirm == JOptionPane.YES_OPTION) {
             try {
                 controller.getActiveRepository().deleteMedicalRecord(id);
-                controller.notifyListeners();
+                controller.notifyObservers();
             } catch (Exception ex) {
                 UiComponents.showError(this, ex.getMessage());
             }
@@ -341,7 +376,7 @@ public class MedicalRecordsPanel extends JPanel {
 
                 MedicalRecord record = MedicalRecordFactory.createRecord(request);
                 controller.getActiveRepository().saveMedicalRecord(record);
-                controller.notifyListeners();
+                controller.notifyObservers();
                 dialog.dispose();
             } catch (Exception ex) {
                 UiComponents.showError(dialog, "Could not create medical record:\n" + ex.getMessage());
@@ -353,6 +388,86 @@ public class MedicalRecordsPanel extends JPanel {
         buttons.add(createBtn);
 
         root.add(body, BorderLayout.CENTER);
+        root.add(buttons, BorderLayout.SOUTH);
+        dialog.setContentPane(root);
+        dialog.pack();
+        dialog.setLocationRelativeTo(owner);
+        dialog.setVisible(true);
+    }
+
+    private void openImportExternalLabDialog() {
+        List<Patient> patients = PatientDatabaseManager.getInstance().getAllPatients();
+        if (patients.isEmpty()) {
+            UiComponents.showError(this, "Register at least one patient before importing a lab report.");
+            return;
+        }
+        List<Doctor> doctors = controller.getActiveRepository().findAllDoctors();
+
+        Frame owner = (Frame) SwingUtilities.getWindowAncestor(this);
+        JDialog dialog = new JDialog(owner, "Import External Lab Report (Adapter Pattern)", true);
+        JPanel root = new JPanel(new BorderLayout(12, 12));
+        root.setBorder(new EmptyBorder(16, 18, 14, 18));
+
+        JComboBox<Patient> patientBox = new JComboBox<>(patients.toArray(new Patient[0]));
+        JComboBox<Doctor> doctorBox = new JComboBox<>(doctors.toArray(new Doctor[0]));
+        JTextField codeField = new JTextField("HBA1C", 12);
+        JTextField analyteField = new JTextField("Hemoglobin A1c", 20);
+        JTextField readingField = new JTextField("6.8", 10);
+        JTextField unitField = new JTextField("%", 8);
+        JTextField rangeField = new JTextField("4.0 - 5.6 %", 14);
+        JTextField dateField = new JTextField(LocalDate.now().toString(), 12);
+        JTextField notesField = new JTextField("Imported from external diagnostic lab", 22);
+        JCheckBox flaggedCheck = new JCheckBox("Flagged Abnormal", true);
+
+        JPanel form = UiComponents.buildFormGrid(new Object[][]{
+                {"Patient*:", patientBox},
+                {"Doctor:", doctorBox},
+                {"External Test Code*:", codeField},
+                {"Analyte Name*:", analyteField},
+                {"Numeric Reading*:", readingField},
+                {"Unit:", unitField},
+                {"Normal Range:", rangeField},
+                {"Report Date (YYYY-MM-DD)*:", dateField},
+                {"External Notes:", notesField},
+                {"Status:", flaggedCheck}
+        });
+
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        JButton importBtn = UiComponents.primaryButton("Adapt & Save");
+        JButton cancelBtn = UiComponents.secondaryButton("Cancel");
+
+        importBtn.addActionListener(e -> {
+            try {
+                Patient patient = (Patient) patientBox.getSelectedItem();
+                Doctor doctor = (Doctor) doctorBox.getSelectedItem();
+                ExternalLabReport externalReport = new ExternalLabReport(
+                        codeField.getText().trim(),
+                        analyteField.getText().trim(),
+                        Double.parseDouble(readingField.getText().trim()),
+                        unitField.getText().trim(),
+                        rangeField.getText().trim(),
+                        flaggedCheck.isSelected(),
+                        dateField.getText().trim(),
+                        notesField.getText().trim()
+                );
+                MedicalRecord adapted = new ExternalLabReportAdapter(
+                        patient.getId(),
+                        doctor != null ? doctor.getId() : null,
+                        externalReport
+                );
+                controller.getActiveRepository().saveMedicalRecord(adapted);
+                controller.notifyObservers();
+                dialog.dispose();
+            } catch (Exception ex) {
+                UiComponents.showError(dialog, "Could not import external lab report:\n" + ex.getMessage());
+            }
+        });
+        cancelBtn.addActionListener(e -> dialog.dispose());
+
+        buttons.add(cancelBtn);
+        buttons.add(importBtn);
+
+        root.add(form, BorderLayout.CENTER);
         root.add(buttons, BorderLayout.SOUTH);
         dialog.setContentPane(root);
         dialog.pack();

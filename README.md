@@ -18,6 +18,19 @@ A Java 21 desktop application with a modern Swing + FlatLaf GUI and PostgreSQL J
 2. **`MedicalRecordFactory`** (`com.clinic.factory.MedicalRecordFactory`):
    - Instantiates concrete `MedicalRecord` subtypes (`PatientHistoryRecord`, `PrescriptionRecord`, `LabResultRecord`) based on `MedicalRecordType`.
 
+### Observer Pattern
+- **`ClinicObserver`** (`com.clinic.observer.ClinicObserver`) & **`ClinicAppController`** (`com.clinic.ui.ClinicAppController`):
+  - `ClinicAppController` acts as the Subject (`addObserver`, `removeObserver`, `notifyObservers`).
+  - `ClinicMainFrame` and all 5 UI panels implement `ClinicObserver` to refresh automatically whenever clinic data changes.
+
+### Decorator Pattern
+- **`MedicalRecordDecorator`**, **`UrgentRecordDecorator`**, **`ConfidentialRecordDecorator`** (`com.clinic.decorator`):
+  - Dynamically wrap any `MedicalRecord` to add `[URGENT]` review alerts or `[CONFIDENTIAL]` summary masking in `MedicalRecordsPanel` without modifying the core record subclasses.
+
+### Adapter Pattern
+- **`ExternalLabReport`** & **`ExternalLabReportAdapter`** (`com.clinic.adapter`):
+  - Adapts an external lab report's incompatible interface (`fetchAnalyteName`, `fetchNumericReading`, `fetchReportDateText`, etc.) into a standard `LabResultRecord` / `MedicalRecord` for saving and display.
+
 ## SOLID Principles Applied (3 Principles)
 
 1. **Single Responsibility Principle (SRP):**

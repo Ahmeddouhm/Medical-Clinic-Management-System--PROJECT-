@@ -5,6 +5,7 @@ import com.clinic.model.AppointmentStatus;
 import com.clinic.model.Doctor;
 import com.clinic.model.MedicalRecord;
 import com.clinic.model.Patient;
+import com.clinic.observer.ClinicObserver;
 import com.clinic.persistence.ClinicRepository;
 import com.clinic.singleton.AppointmentSchedulingSystem;
 import com.clinic.singleton.PatientDatabaseManager;
@@ -26,7 +27,7 @@ import java.util.Map;
 /**
  * Clinic overview dashboard showing summary counts, quick navigation, and recent items.
  */
-public class DashboardPanel extends JPanel {
+public class DashboardPanel extends JPanel implements ClinicObserver {
 
     private final ClinicAppController controller;
     private final ClinicMainFrame mainFrame;
@@ -49,6 +50,12 @@ public class DashboardPanel extends JPanel {
         setLayout(new BorderLayout(16, 16));
         setBorder(new EmptyBorder(16, 16, 16, 16));
         buildUi();
+        controller.addObserver(this);
+        refresh();
+    }
+
+    @Override
+    public void onClinicDataChanged() {
         refresh();
     }
 

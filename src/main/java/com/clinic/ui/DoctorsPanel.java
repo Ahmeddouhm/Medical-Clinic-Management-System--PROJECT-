@@ -3,6 +3,7 @@ package com.clinic.ui;
 import com.clinic.factory.DoctorFactory;
 import com.clinic.model.Doctor;
 import com.clinic.model.DoctorSpecialization;
+import com.clinic.observer.ClinicObserver;
 import com.clinic.singleton.AppointmentSchedulingSystem;
 
 import javax.swing.JButton;
@@ -33,7 +34,7 @@ import java.util.Set;
 /**
  * Doctors & Schedule management panel powered by {@link DoctorFactory} and {@link AppointmentSchedulingSystem}.
  */
-public class DoctorsPanel extends JPanel {
+public class DoctorsPanel extends JPanel implements ClinicObserver {
 
     private final ClinicAppController controller;
     private final JComboBox<Object> filterBox = new JComboBox<>();
@@ -50,6 +51,12 @@ public class DoctorsPanel extends JPanel {
         setLayout(new BorderLayout(12, 12));
         setBorder(new EmptyBorder(16, 16, 16, 16));
         buildUi();
+        controller.addObserver(this);
+        refresh();
+    }
+
+    @Override
+    public void onClinicDataChanged() {
         refresh();
     }
 
@@ -189,7 +196,7 @@ public class DoctorsPanel extends JPanel {
         if (confirm == JOptionPane.YES_OPTION) {
             try {
                 controller.getActiveRepository().deleteDoctor(id);
-                controller.notifyListeners();
+                controller.notifyObservers();
             } catch (Exception ex) {
                 UiComponents.showError(this, ex.getMessage());
             }
@@ -276,7 +283,7 @@ public class DoctorsPanel extends JPanel {
                         Integer.parseInt(slotMinField.getText().trim())
                 );
                 controller.getActiveRepository().saveDoctor(doctor);
-                controller.notifyListeners();
+                controller.notifyObservers();
                 dialog.dispose();
             } catch (Exception ex) {
                 UiComponents.showError(dialog, "Could not create doctor:\n" + ex.getMessage());

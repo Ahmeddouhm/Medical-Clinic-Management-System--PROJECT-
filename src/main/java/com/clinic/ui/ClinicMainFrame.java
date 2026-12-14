@@ -1,5 +1,6 @@
 package com.clinic.ui;
 
+import com.clinic.observer.ClinicObserver;
 import com.clinic.persistence.SampleDataSeeder;
 import com.formdev.flatlaf.FlatClientProperties;
 
@@ -26,7 +27,7 @@ import java.util.Map;
 /**
  * Main application window with modern sidebar navigation, header status bar, and theme toggle.
  */
-public class ClinicMainFrame extends JFrame {
+public class ClinicMainFrame extends JFrame implements ClinicObserver {
 
     public static final String NAV_DASHBOARD = "DASHBOARD";
     public static final String NAV_PATIENTS = "PATIENTS";
@@ -68,8 +69,8 @@ public class ClinicMainFrame extends JFrame {
         setLocationRelativeTo(null);
 
         buildLayout();
-        controller.addChangeListener(this::refreshAll);
-        refreshAll();
+        controller.addObserver(this);
+        onClinicDataChanged();
         navigateTo(NAV_DASHBOARD);
     }
 
@@ -91,7 +92,7 @@ public class ClinicMainFrame extends JFrame {
         brandTitle.setForeground(UiComponents.ACCENT_TEAL);
         brandTitle.setAlignmentX(LEFT_ALIGNMENT);
 
-        JLabel brandSub = UiComponents.mutedLabel("Singleton & Factory Architecture");
+        JLabel brandSub = UiComponents.mutedLabel("5 Patterns + 3 SOLID Principles");
         brandSub.setFont(brandSub.getFont().deriveFont(11.5f));
         brandSub.setAlignmentX(LEFT_ALIGNMENT);
 
@@ -114,7 +115,7 @@ public class ClinicMainFrame extends JFrame {
         seedBtn.addActionListener(e -> {
             boolean seeded = SampleDataSeeder.seedIfEmpty(controller.getActiveRepository());
             if (seeded) {
-                controller.notifyListeners();
+                controller.notifyObservers();
                 UiComponents.showInfo(this, "Sample Data Seeded", "Sample doctors, patients, appointments, and records added.");
             } else {
                 UiComponents.showInfo(this, "Data Already Present", "Database already contains clinic records.");
@@ -201,13 +202,9 @@ public class ClinicMainFrame extends JFrame {
         }
     }
 
-    private void refreshAll() {
+    @Override
+    public void onClinicDataChanged() {
         updateStorageBadge();
-        dashboardPanel.refresh();
-        patientsPanel.refresh();
-        doctorsPanel.refresh();
-        appointmentsPanel.refresh();
-        medicalRecordsPanel.refresh();
     }
 
     private void updateStorageBadge() {
@@ -234,7 +231,7 @@ public class ClinicMainFrame extends JFrame {
                     new EmptyBorder(12, 18, 12, 18)
             ));
             navigateTo(currentNavKey);
-            refreshAll();
+            updateStorageBadge();
         } catch (Exception ex) {
             UiComponents.showError(this, "Could not switch theme: " + ex.getMessage());
         }

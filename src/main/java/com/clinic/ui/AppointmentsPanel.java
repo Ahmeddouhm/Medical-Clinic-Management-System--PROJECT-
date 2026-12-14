@@ -3,6 +3,7 @@ package com.clinic.ui;
 import com.clinic.model.Appointment;
 import com.clinic.model.Doctor;
 import com.clinic.model.Patient;
+import com.clinic.observer.ClinicObserver;
 import com.clinic.persistence.ClinicRepository;
 import com.clinic.singleton.AppointmentSchedulingSystem;
 import com.clinic.singleton.PatientDatabaseManager;
@@ -28,7 +29,7 @@ import java.util.Map;
 /**
  * Appointment booking and schedule management panel backed by {@link AppointmentSchedulingSystem} Singleton.
  */
-public class AppointmentsPanel extends JPanel {
+public class AppointmentsPanel extends JPanel implements ClinicObserver {
 
     private final ClinicAppController controller;
 
@@ -50,6 +51,12 @@ public class AppointmentsPanel extends JPanel {
         setLayout(new BorderLayout(12, 12));
         setBorder(new EmptyBorder(16, 16, 16, 16));
         buildUi();
+        controller.addObserver(this);
+        refresh();
+    }
+
+    @Override
+    public void onClinicDataChanged() {
         refresh();
     }
 
@@ -227,7 +234,7 @@ public class AppointmentsPanel extends JPanel {
                     reasonField.getText()
             );
             reasonField.setText("");
-            controller.notifyListeners();
+            controller.notifyObservers();
             UiComponents.showInfo(this, "Appointment Confirmed",
                     "Booked " + slot + " on " + date + " with " + doctor.getFullName() + ".");
         } catch (Exception ex) {
@@ -250,7 +257,7 @@ public class AppointmentsPanel extends JPanel {
         }
         try {
             AppointmentSchedulingSystem.getInstance().completeAppointment(id, notes);
-            controller.notifyListeners();
+            controller.notifyObservers();
         } catch (Exception ex) {
             UiComponents.showError(this, ex.getMessage());
         }
@@ -287,7 +294,7 @@ public class AppointmentsPanel extends JPanel {
             );
             if (chosen != null) {
                 AppointmentSchedulingSystem.getInstance().rescheduleAppointment(id, newDate, chosen);
-                controller.notifyListeners();
+                controller.notifyObservers();
             }
         } catch (Exception ex) {
             UiComponents.showError(this, ex.getMessage());
@@ -303,7 +310,7 @@ public class AppointmentsPanel extends JPanel {
         if (confirm == JOptionPane.YES_OPTION) {
             try {
                 AppointmentSchedulingSystem.getInstance().cancelAppointment(id);
-                controller.notifyListeners();
+                controller.notifyObservers();
             } catch (Exception ex) {
                 UiComponents.showError(this, ex.getMessage());
             }

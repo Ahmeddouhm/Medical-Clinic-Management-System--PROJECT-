@@ -1,5 +1,6 @@
 package com.clinic.ui;
 
+import com.clinic.observer.ClinicObserver;
 import com.clinic.persistence.ClinicRepository;
 import com.clinic.persistence.PostgresClinicRepository;
 import com.clinic.persistence.SampleDataSeeder;
@@ -11,11 +12,11 @@ import java.util.List;
 
 /**
  * Coordinates the active {@link ClinicRepository}, binds the Singleton managers,
- * and notifies UI panels when data changes.
+ * and acts as the Subject in the Observer Pattern to notify UI panels of changes.
  */
 public class ClinicAppController {
 
-    private final List<Runnable> changeListeners = new ArrayList<>();
+    private final List<ClinicObserver> observers = new ArrayList<>();
     private final ClinicRepository activeRepository;
     private final boolean postgresConnected;
 
@@ -31,13 +32,19 @@ public class ClinicAppController {
         AppointmentSchedulingSystem.getInstance().setRepository(repository);
     }
 
-    public void addChangeListener(Runnable listener) {
-        changeListeners.add(listener);
+    public void addObserver(ClinicObserver observer) {
+        if (observer != null && !observers.contains(observer)) {
+            observers.add(observer);
+        }
     }
 
-    public void notifyListeners() {
-        for (Runnable listener : changeListeners) {
-            listener.run();
+    public void removeObserver(ClinicObserver observer) {
+        observers.remove(observer);
+    }
+
+    public void notifyObservers() {
+        for (ClinicObserver observer : new ArrayList<>(observers)) {
+            observer.onClinicDataChanged();
         }
     }
 

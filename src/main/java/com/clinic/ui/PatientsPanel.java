@@ -1,6 +1,7 @@
 package com.clinic.ui;
 
 import com.clinic.model.Patient;
+import com.clinic.observer.ClinicObserver;
 import com.clinic.singleton.PatientDatabaseManager;
 import com.formdev.flatlaf.FlatClientProperties;
 
@@ -24,7 +25,7 @@ import java.util.List;
 /**
  * Patient management panel backed by {@link PatientDatabaseManager} Singleton.
  */
-public class PatientsPanel extends JPanel {
+public class PatientsPanel extends JPanel implements ClinicObserver {
 
     private final ClinicAppController controller;
     private final JTextField searchField = new JTextField(22);
@@ -38,6 +39,12 @@ public class PatientsPanel extends JPanel {
         setLayout(new BorderLayout(12, 12));
         setBorder(new EmptyBorder(16, 16, 16, 16));
         buildUi();
+        controller.addObserver(this);
+        refresh();
+    }
+
+    @Override
+    public void onClinicDataChanged() {
         refresh();
     }
 
@@ -135,7 +142,7 @@ public class PatientsPanel extends JPanel {
         if (confirm == JOptionPane.YES_OPTION) {
             try {
                 PatientDatabaseManager.getInstance().deletePatient(id);
-                controller.notifyListeners();
+                controller.notifyObservers();
             } catch (Exception ex) {
                 UiComponents.showError(this, ex.getMessage());
             }
@@ -200,7 +207,7 @@ public class PatientsPanel extends JPanel {
                 } else {
                     PatientDatabaseManager.getInstance().updatePatient(patient);
                 }
-                controller.notifyListeners();
+                controller.notifyObservers();
                 dialog.dispose();
             } catch (Exception ex) {
                 UiComponents.showError(dialog, "Invalid patient input:\n" + ex.getMessage());

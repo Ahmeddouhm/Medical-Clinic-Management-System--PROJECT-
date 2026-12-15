@@ -123,4 +123,4 @@ To run all 31 tests:
 
 They cover the factories, singletons, observer, decorators, adapter, persistence and the controller, including a concurrency test for appointment booking and one live PostgreSQL test.
 
-> Full technical documentation with diagrams and TA Q&A: [`docs/PROJECT_DOCUMENTATION.md`](docs/PROJECT_DOCUMENTATION.md)
+> Main Project Documentation (Software Design Document): [`docs/PulseCare — Software Design Document.pdf`](docs/PulseCare%20%E2%80%94%20Software%20Design%20Document.pdf)
